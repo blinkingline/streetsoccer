@@ -1,0 +1,722 @@
+// StreetSoccer – Game Logic & State Machine
+(function () {
+// Board: 10 cols (0-9) × 6 rows (0-5) inside lines.
+// Outside rows: -1 (top) and 6 (bottom) are also playable.
+// Goals on left (col -1) and right (col 10), spanning rows 2-3.
+// Keeper spaces: (0,2),(0,3) for Yellow; (9,2),(9,3) for Blue.
+// Penalty areas: cols 0-2 rows 1-4 (left), cols 7-9 rows 1-4 (right).
+
+const BOARD = {
+  cols: 10,       // 0..9
+  rows: 6,        // 0..5
+  outsideRowMin: -1,
+  outsideRowMax: 6,
+  colMin: 0,
+  colMax: 9,
+  yellowGoalCol: -1,   // ball crosses to this col to score for yellow (attacking right)...
+  blueGoalCol: 10,     // ...wait, yellow attacks RIGHT so scores at col 10; blue attacks LEFT scores at col -1
+  yellowKeeperSpaces: [{col:0,row:2},{col:0,row:3}],  // yellow keeper defends left goal
+  blueKeeperSpaces:  [{col:9,row:2},{col:9,row:3}],   // blue keeper defends right goal
+  yellowPenaltyArea: {colMin:0,colMax:2,rowMin:1,rowMax:4},
+  bluePenaltyArea:   {colMin:7,colMax:9,rowMin:1,rowMax:4},
+  centerCol: 4.5,  // center line between col 4 and col 5
+};
+
+// Yellow attacks right (scores at col 10), defends left (goal at col -1).
+// Blue attacks left (scores at col -1), defends right (goal at col 10).
+
+function createInitialState(difficulty = 'easy') {
+  return {
+    difficulty,
+    players: {
+      yellow: [],
+      blue: [],
+    },
+    ball: {col:4, row:2},   // ball in centre, no player on it
+    turn: {
+      coach: 'yellow',
+      minute: 1,
+      dieRoll: null,
+      pipsLeft: 0,
+      phase: 'setup_choose_first',
+      movingPlayerId: null,
+      playerStartPos: null,
+      playerPath: [],
+      ballTouchCount: 0,
+      curveUsed: false,
+      kickOrigin: null,
+      kickDir: null,
+      kickPipsLeft: 0,
+      isKickoff: false,
+    },
+    setup: {
+      yellowRoll: null,
+      blueRoll: null,
+      firstPlayer: null,
+      currentPlayer: null,
+      sequence: [],     // Array of {team, count}
+      seqIndex: 0,
+      placedThisStep: 0,
+    },
+    kickoff: {
+      yellowRoll: null,
+      blueRoll: null,
+    },
+    score: {yellow:0, blue:0},
+    lastGoalScorer: null,
+    overtime: false,
+    history: [],  // for undo (optional)
+  };
+}
+
+// ─── Utility ──────────────────────────────────────────────────────────────────
+
+function getAllPlayers(state) {
+  return [...state.players.yellow, ...state.players.blue];
+}
+
+function getPlayer(state, id) {
+  return getAllPlayers(state).find(p => p.id === id);
+}
+
+function playerAt(state, col, row) {
+  return getAllPlayers(state).find(p => p.col === col && p.row === row) || null;
+}
+
+function isOnBoard(col, row) {
+  return col >= BOARD.colMin && col <= BOARD.colMax &&
+         row >= BOARD.outsideRowMin && row <= BOARD.outsideRowMax;
+}
+
+function isInsideLines(col, row) {
+  return col >= BOARD.colMin && col <= BOARD.colMax &&
+         row >= 0 && row <= BOARD.rows - 1;
+}
+
+function isKeeperSpace(col, row, team) {
+  const spaces = team === 'yellow' ? BOARD.yellowKeeperSpaces : BOARD.blueKeeperSpaces;
+  return spaces.some(s => s.col === col && s.row === row);
+}
+
+function isInPenaltyArea(col, row, team) {
+  const pa = team === 'yellow' ? BOARD.yellowPenaltyArea : BOARD.bluePenaltyArea;
+  return col >= pa.colMin && col <= pa.colMax && row >= pa.rowMin && row <= pa.rowMax;
+}
+
+function rollDie() {
+  return Math.floor(Math.random() * 6) + 1;
+}
+
+function posEq(a, b) {
+  return a.col === b.col && a.row === b.row;
+}
+
+// ─── Movement Validation ─────────────────────────────────────────────────────
+
+// Returns all cells reachable by the moving player (BFS on orthogonal moves).
+// stopsAtBall: true means we MUST stop if we reach the ball.
+// Returns map of { "col,row": { pipsUsed, path } }
+function getReachableCells(state, playerId, pipsAvailable) {
+  const player = getPlayer(state, playerId);
+  const startPos = {col: player.col, row: player.row};
+  const ballPos = state.ball;
+  const team = playerId.startsWith('y') ? 'yellow' : 'blue';
+
+  // BFS
+  const visited = new Map(); // key -> {pipsUsed, path}
+  const queue = [{col: player.col, row: player.row, pipsUsed: 0, path: [{col: player.col, row: player.row}]}];
+  visited.set(`${player.col},${player.row}`, {pipsUsed: 0, path: [{col: player.col, row: player.row}]});
+
+  const result = new Map(); // reachable non-starting cells
+
+  while (queue.length > 0) {
+    const {col, row, pipsUsed, path} = queue.shift();
+    const pipsRemaining = pipsAvailable - pipsUsed;
+
+    if (pipsRemaining === 0) continue;
+
+    for (const [dc, dr] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+      const nc = col + dc;
+      const nr = row + dr;
+
+      if (!isOnBoard(nc, nr)) continue;
+
+      // Cannot pass through or land on any player
+      const occupant = playerAt(state, nc, nr);
+      if (occupant && occupant.id !== playerId) continue;
+
+      // Cannot return to starting position
+      if (nc === startPos.col && nr === startPos.row && path.length > 1) continue;
+
+      const newPipsUsed = pipsUsed + 1;
+      const key = `${nc},${nr}`;
+      const existing = visited.get(key);
+      if (existing && existing.pipsUsed <= newPipsUsed) continue;
+
+      // Anti-kill-joy: only goalie may END in keeper spaces of own team
+      // (we allow passing through, but flag ending there)
+      const isOwnKeeperSpace = isKeeperSpace(nc, nr, team);
+      const isGoalie = player.isGoalie;
+      if (isOwnKeeperSpace && !isGoalie) {
+        // Can pass through but cannot stop here (unless ball is there)
+        // We still allow reaching ball there; handled at kick phase
+      }
+
+      const newPath = [...path, {col: nc, row: nr}];
+      visited.set(key, {pipsUsed: newPipsUsed, path: newPath});
+
+      if (nc === ballPos.col && nr === ballPos.row) {
+        // Player stops at ball; remaining pips go to the kick
+        const pipsLeftAfterReach = pipsAvailable - newPipsUsed;
+        result.set(key, {pipsUsed: newPipsUsed, pipsLeft: pipsLeftAfterReach, path: newPath, reachesBall: true});
+        // Don't continue BFS past the ball
+        continue;
+      }
+
+      // Non-ball cell: player must use ALL pips (rules require full movement unless hitting ball).
+      // Only add to result when exactly pipsAvailable pips are spent.
+      // Passing through own keeper space is allowed; stopping there is only for goalie.
+      const canStop = !(isOwnKeeperSpace && !isGoalie);
+
+      if (canStop && newPipsUsed === pipsAvailable) {
+        result.set(key, {pipsUsed: newPipsUsed, pipsLeft: 0, path: newPath, reachesBall: false});
+      }
+
+      // Continue BFS regardless of whether we can stop here
+      if (newPipsUsed < pipsAvailable) {
+        queue.push({col: nc, row: nr, pipsUsed: newPipsUsed, path: newPath});
+      }
+    }
+  }
+
+  return result;
+}
+
+// ─── Ball Trajectory ─────────────────────────────────────────────────────────
+
+// 8 directions as (dc, dr)
+const DIRECTIONS = [
+  [1,0],[-1,0],[0,1],[0,-1],   // cardinal
+  [1,1],[1,-1],[-1,1],[-1,-1], // diagonal
+];
+
+// Returns the direction vector between two adjacent cells, or null if not adjacent/diagonal
+function getDirection(fromCol, fromRow, toCol, toRow) {
+  const dc = toCol - fromCol;
+  const dr = toRow - fromRow;
+  if (Math.abs(dc) > 1 || Math.abs(dr) > 1) return null;
+  if (dc === 0 && dr === 0) return null;
+  return [dc, dr];
+}
+
+// Checks if two directions differ by exactly 45 degrees
+function is45DegreeTurn(dir1, dir2) {
+  const [dc1, dr1] = dir1;
+  const [dc2, dr2] = dir2;
+  // Angle difference: use dot product and cross product
+  // For unit-ish 8-direction vectors:
+  // 45 deg turn: one component changes by 1 in a perpendicular-ish way
+  // Enumerate: straight→diagonal or diagonal→straight
+  const isStraight = (d) => d[0] === 0 || d[1] === 0;
+  const isDiag = (d) => d[0] !== 0 && d[1] !== 0;
+  if (isStraight(dir1) && !isDiag(dir2)) return false;
+  if (isDiag(dir1) && !isStraight(dir2)) return false;
+  // Check the turn is 45° (not 90° or 180°)
+  // The "keeping" component: one of the two components must remain the same sign
+  // e.g. [1,0] → [1,1] is 45°; [1,0] → [0,1] is 90° (not allowed)
+  // e.g. [1,1] → [1,0] is 45°; [1,1] → [0,1] is 45°
+  if (isStraight(dir1) && isDiag(dir2)) {
+    return (dc1 === dc2 || dr1 === dr2) && (dc2 !== 0 && dr2 !== 0);
+  }
+  if (isDiag(dir1) && isStraight(dir2)) {
+    return (dc1 === dc2 || dr1 === dr2);
+  }
+  return false;
+}
+
+// Enumerates all valid ball trajectory endpoints from a starting position.
+// Returns array of trajectory objects:
+//   { cells: [{col,row},...], endsAtGoal: bool, goalTeam: 'yellow'|'blue'|null }
+// pipsForBall: how many spaces the ball travels total
+// opponentTeam: whose players block the ball
+// ownTeam: whose players the ball can pass through (chaining)
+function getBallTrajectories(state, fromCol, fromRow, pipsForBall, ownTeam, curveAlreadyUsed) {
+  const opponent = ownTeam === 'yellow' ? 'blue' : 'yellow';
+  const opponentPlayers = state.players[opponent];
+  const ownPlayers = state.players[ownTeam];
+  const trajectories = [];
+
+  function trace(col, row, dir, pipsLeft, curveUsed, cells) {
+    if (pipsLeft === 0) {
+      trajectories.push({
+        cells: [...cells],
+        endsAtGoal: false,
+        goalTeam: null,
+        chainPlayer: null,
+      });
+      return;
+    }
+
+    const [dc, dr] = dir;
+    const nc = col + dc;
+    const nr = row + dr;
+
+    // Check if ball crosses goal line.
+    // The CURRENT cell (col, row) is the last space before the ball exits —
+    // it must be a keeper space for the goal to count.
+    if (nc < BOARD.colMin) {
+      // Crossed left boundary — blue scores if last cell was yellow's keeper space
+      const isKeeper = BOARD.yellowKeeperSpaces.some(s => s.col === col && s.row === row);
+      if (isKeeper) {
+        trajectories.push({cells: [...cells, {col: nc, row: nr}], endsAtGoal: true, goalTeam: 'blue', chainPlayer: null});
+      }
+      return;
+    }
+    if (nc > BOARD.colMax) {
+      // Crossed right boundary — yellow scores if last cell was blue's keeper space
+      const isKeeper = BOARD.blueKeeperSpaces.some(s => s.col === col && s.row === row);
+      if (isKeeper) {
+        trajectories.push({cells: [...cells, {col: nc, row: nr}], endsAtGoal: true, goalTeam: 'yellow', chainPlayer: null});
+      }
+      return;
+    }
+    if (nr < 0 || nr > BOARD.rows - 1) {
+      // Out of bounds vertically — ball cannot roll outside the field lines
+      return;
+    }
+
+    // Check opponent blocking
+    const blockedByOpponent = opponentPlayers.some(p => p.col === nc && p.row === nr);
+    if (blockedByOpponent) return;
+
+    // Check own player (chain)
+    const chainPlayer = ownPlayers.find(p => p.col === nc && p.row === nr);
+    if (chainPlayer) {
+      // Ball passes through/to own player — this segment ends; a new kick starts
+      // Record this as a valid "chain" endpoint
+      trajectories.push({
+        cells: [...cells, {col:nc, row:nr}],
+        endsAtGoal: false,
+        goalTeam: null,
+        chainPlayer: chainPlayer.id,
+        pipsLeftForChain: pipsLeft - 1,
+      });
+      return;
+    }
+
+    const newCells = [...cells, {col:nc, row:nr}];
+
+    // Continue straight
+    trace(nc, nr, dir, pipsLeft - 1, curveUsed, newCells);
+
+    // Try curve (once, 45 degrees)
+    if (!curveUsed) {
+      for (const newDir of DIRECTIONS) {
+        if (newDir[0] === dc && newDir[1] === dr) continue; // same dir
+        if (is45DegreeTurn(dir, newDir)) {
+          trace(nc, nr, newDir, pipsLeft - 1, true, newCells);
+        }
+      }
+    }
+  }
+
+  // Try all 8 starting directions
+  for (const dir of DIRECTIONS) {
+    trace(fromCol, fromRow, dir, pipsForBall, curveAlreadyUsed, []);
+  }
+
+  return trajectories;
+}
+
+// ─── Anti-kill-joy: Enclosure Check ──────────────────────────────────────────
+
+// Simplified enclosure check: flood-fill from ball position, count how many
+// borderlines are part of the boundary. Returns true if enclosure rule would be violated.
+function wouldEnclose(state, movingTeam) {
+  const ballCol = state.ball.col;
+  const ballRow = state.ball.row;
+  const allPlayers = getAllPlayers(state);
+
+  // Flood-fill from ball, blocked by own team's players
+  const ownPlayers = state.players[movingTeam];
+  const blocked = new Set(ownPlayers.map(p => `${p.col},${p.row}`));
+  const visited = new Set();
+  const queue = [{col: ballCol, row: ballRow}];
+  visited.add(`${ballCol},${ballRow}`);
+
+  let borderlinesTouched = 0;
+  const borders = new Set();
+
+  while (queue.length > 0) {
+    const {col, row} = queue.shift();
+
+    // Check borders
+    if (col === BOARD.colMin) borders.add('left');
+    if (col === BOARD.colMax) borders.add('right');
+    if (row === BOARD.outsideRowMin) borders.add('top');
+    if (row === BOARD.outsideRowMax) borders.add('bottom');
+
+    for (const [dc, dr] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+      const nc = col + dc;
+      const nr = row + dr;
+      if (nc < BOARD.colMin || nc > BOARD.colMax ||
+          nr < BOARD.outsideRowMin || nr > BOARD.outsideRowMax) continue;
+      const key = `${nc},${nr}`;
+      if (visited.has(key) || blocked.has(key)) continue;
+      visited.add(key);
+      queue.push({col: nc, row: nr});
+    }
+  }
+
+  return borders.size < 3;
+}
+
+// ─── Penalty Area Enforcement ─────────────────────────────────────────────────
+
+function countOutfieldersInPenaltyArea(state, team) {
+  return state.players[team].filter(p => !p.isGoalie && isInPenaltyArea(p.col, p.row, team)).length;
+}
+
+// ─── State Transitions ────────────────────────────────────────────────────────
+
+function startGame(difficulty = 'easy') {
+  const state = createInitialState(difficulty);
+  return state;
+}
+
+function applySetupRoll(state, yellowRoll, blueRoll) {
+  const s = deepClone(state);
+  s.setup.yellowRoll = yellowRoll;
+  s.setup.blueRoll = blueRoll;
+  if (yellowRoll > blueRoll) {
+    s.setup.firstPlayer = 'yellow';
+  } else if (blueRoll > yellowRoll) {
+    s.setup.firstPlayer = 'blue';
+  } else {
+    return s; // tie, roll again
+  }
+  
+  const p1 = s.setup.firstPlayer;
+  const p2 = p1 === 'yellow' ? 'blue' : 'yellow';
+  
+  s.setup.sequence = [
+    {team: p1, count: 1},
+    {team: p2, count: 2},
+    {team: p1, count: 2},
+    {team: p2, count: 2},
+    {team: p1, count: 2},
+    {team: p2, count: 1}
+  ];
+  s.setup.seqIndex = 0;
+  s.setup.placedThisStep = 0;
+  s.setup.currentPlayer = s.setup.sequence[0].team;
+  s.turn.phase = 'setup_place';
+  return s;
+}
+
+function isValidPlacement(state, team, col, row) {
+  // 1. Is it on the board? (restrict to 0..5, 0..9)
+  if (col < 0 || col > 9 || row < 0 || row > 5) return false;
+  
+  // 2. Is it occupied?
+  if (playerAt(state, col, row)) return false;
+
+  // Evaluate subsets
+  const isYellow = team === 'yellow';
+  
+  const keeperSpaces = isYellow ? BOARD.yellowKeeperSpaces : BOARD.blueKeeperSpaces;
+  const isC1 = keeperSpaces.some(s => s.col === col && s.row === row);
+  
+  const ownCenter = isYellow ? [{col:4,row:2}, {col:4,row:3}] : [{col:5,row:2}, {col:5,row:3}];
+  const isC2 = ownCenter.some(s => s.col === col && s.row === row);
+  
+  const oppCenter = isYellow ? [{col:5,row:2}, {col:5,row:3}] : [{col:4,row:2}, {col:4,row:3}];
+  if (oppCenter.some(s => s.col === col && s.row === row)) return false; // Rule: no opponent center
+  
+  const ownHalfCols = isYellow ? [0,1,2,3,4] : [5,6,7,8,9];
+  const oppHalfCols = isYellow ? [5,6,7,8,9] : [0,1,2,3,4];
+  
+  const isOwnHalf = ownHalfCols.includes(col);
+  const isOppHalf = oppHalfCols.includes(col);
+  
+  const isC3 = isOwnHalf && !isC1 && !isC2;
+  const isC4 = isOppHalf;
+
+  const placed = state.players[team];
+  const hasGoaliePlaced = placed.some(p => p.isGoalie);
+  
+  if (isC1 && hasGoaliePlaced) return false; // Already have a goalie!
+
+  // Check what conditions are satisfied by existing players
+  let hasC1 = hasGoaliePlaced || isC1;
+  let hasC2 = placed.some(p => ownCenter.some(s => s.col === p.col && s.row === p.row)) || isC2;
+  
+  let hasC3 = placed.some(p => ownHalfCols.includes(p.col) && !keeperSpaces.some(s => s.col === p.col && s.row === p.row) && !ownCenter.some(s => s.col === p.col && s.row === p.row)) || isC3;
+  
+  let hasC4 = placed.some(p => oppHalfCols.includes(p.col)) || isC4;
+  
+  let missing = 0;
+  if (!hasC1) missing++;
+  if (!hasC2) missing++;
+  if (!hasC3) missing++;
+  if (!hasC4) missing++;
+  
+  const unplacedAfter = 4 - placed.length; // 5 total, we are placing 1 now
+  if (unplacedAfter < missing) return false;
+  
+  return true;
+}
+
+function applySetupPlace(state, col, row) {
+  const s = deepClone(state);
+  const team = s.setup.currentPlayer;
+  
+  if (!isValidPlacement(s, team, col, row)) return null;
+  
+  const keeperSpaces = team === 'yellow' ? BOARD.yellowKeeperSpaces : BOARD.blueKeeperSpaces;
+  const isGoalie = keeperSpaces.some(space => space.col === col && space.row === row);
+  
+  const id = team[0] + s.players[team].length; // y0, y1, b0, etc
+  s.players[team].push({ id, col, row, isGoalie });
+  
+  s.setup.placedThisStep++;
+  const stepDef = s.setup.sequence[s.setup.seqIndex];
+  
+  if (s.setup.placedThisStep >= stepDef.count) {
+    s.setup.seqIndex++;
+    s.setup.placedThisStep = 0;
+    if (s.setup.seqIndex < s.setup.sequence.length) {
+      s.setup.currentPlayer = s.setup.sequence[s.setup.seqIndex].team;
+    } else {
+      // Setup complete!
+      s.turn.phase = 'kickoff_roll';
+    }
+  }
+  return s;
+}
+
+function applyKickoffRoll(state, yellowRoll, blueRoll) {
+  const s = deepClone(state);
+  s.kickoff.yellowRoll = yellowRoll;
+  s.kickoff.blueRoll = blueRoll;
+  if (yellowRoll === blueRoll) return s; // re-roll
+  
+  const kickoffCoach = yellowRoll > blueRoll ? 'yellow' : 'blue';
+  const pips = Math.abs(yellowRoll - blueRoll);
+  
+  // Find kicker in center circle
+  const ownCenter = kickoffCoach === 'yellow' ? [{col:4,row:2}, {col:4,row:3}] : [{col:5,row:2}, {col:5,row:3}];
+  const kicker = s.players[kickoffCoach].find(p => ownCenter.some(c => c.col === p.col && c.row === p.row));
+  
+  if (kicker) {
+    s.ball = { col: kicker.col, row: kicker.row };
+    s.turn.movingPlayerId = kicker.id;
+  }
+  
+  s.turn.coach = kickoffCoach;
+  s.turn.dieRoll = s.kickoff[kickoffCoach + 'Roll'];
+  s.turn.pipsLeft = pips;
+  s.turn.phase = 'kick_ball';
+  s.turn.isKickoff = true;
+  s.turn.kickPipsLeft = pips;
+  s.turn.kickOrigin = {...s.ball};
+  s.turn.curveUsed = false;
+  s.turn.ballTouchCount = 0;
+  
+  return s;
+}
+
+function applyPlayerMove(state, playerId, targetCol, targetRow) {
+  // Move the selected player to the target cell.
+  // Returns {newState, reachedBall, pipsUsed}
+  const s = deepClone(state);
+  const player = getPlayer(s, playerId);
+  const team = playerId.startsWith('y') ? 'yellow' : 'blue';
+
+  const reachable = getReachableCells(s, playerId, s.turn.pipsLeft);
+  const key = `${targetCol},${targetRow}`;
+  const move = reachable.get(key);
+  if (!move) return null;
+
+  player.col = targetCol;
+  player.row = targetRow;
+  s.turn.movingPlayerId = playerId;
+  s.turn.playerPath = move.path;
+
+  if (move.reachesBall) {
+    s.turn.pipsLeft = move.pipsLeft;
+    s.turn.phase = 'kick_ball';
+    s.turn.kickPipsLeft = move.pipsLeft + 1;
+    s.turn.kickOrigin = {col: targetCol, row: targetRow};
+    s.turn.curveUsed = false;
+    s.turn.ballTouchCount = 0;
+  } else {
+    s.turn.pipsLeft = move.pipsLeft;
+    if (s.turn.pipsLeft === 0) {
+      s.turn.phase = 'end_turn';
+    }
+  }
+
+  return s;
+}
+
+function applyBallMove(state, trajectory) {
+  // Apply the chosen ball trajectory.
+  const s = deepClone(state);
+  const team = s.turn.coach;
+
+  if (trajectory.endsAtGoal) {
+    const goalForTeam = trajectory.goalTeam;
+    s.score[goalForTeam]++;
+    s.lastGoalScorer = goalForTeam;
+    // Ball ends at the cell just before the goal line (since the last cell is inside the goal)
+    const lastCell = trajectory.cells.length >= 2 ? trajectory.cells[trajectory.cells.length - 2] : s.turn.kickOrigin;
+    s.ball = {col: lastCell.col, row: lastCell.row};
+    // In overtime, scoring ends the game immediately (sudden death)
+    if (s.overtime) {
+      s.turn.phase = 'end';
+    } else {
+      s.turn.phase = 'post_goal';
+    }
+    return s;
+  }
+
+  const lastCell = trajectory.cells.length > 0 ? trajectory.cells[trajectory.cells.length - 1] : s.turn.kickOrigin;
+  s.ball = {col: lastCell.col, row: lastCell.row};
+
+  if (trajectory.chainPlayer) {
+    // Ball reached an own player — continue kick from here
+    const chainPips = trajectory.pipsLeftForChain;
+    s.turn.kickPipsLeft = chainPips + 1;
+    s.turn.ballTouchCount++;
+    s.turn.curveUsed = false;  // reset curve for next segment
+    s.turn.kickOrigin = {col: lastCell.col, row: lastCell.row};
+    s.turn.phase = 'kick_ball';
+  } else {
+    // Ball stops here, turn ends
+    s.turn.phase = 'end_turn';
+  }
+
+  return s;
+}
+
+function endTurn(state) {
+  const s = deepClone(state);
+  const prevCoach = s.turn.coach;
+  const nextCoach = prevCoach === 'yellow' ? 'blue' : 'yellow';
+
+  // Advance minute counter after each coach's turn. Minute is displayed as 1-25.
+  // We increment after BLUE finishes (so both coaches have played that minute).
+  if (prevCoach === 'blue') {
+    s.turn.minute++;
+  }
+
+  // Check for end of game (minute incremented to 26 means 25 full rounds done)
+  const maxMinutes = s.overtime ? 35 : 25;  // overtime adds 10 extra minutes
+  if (s.turn.minute > maxMinutes) {
+    if (s.overtime) {
+      // Sudden death didn't trigger — last goal scorer wins (or draw if no goals)
+      s.turn.phase = 'end';
+      return s;
+    }
+    if (s.score.yellow === s.score.blue) {
+      // Enter overtime: continue for up to 10 more minutes
+      s.overtime = true;
+      s.turn.minute = 26;  // start overtime minute display
+    } else {
+      s.turn.phase = 'end';
+      return s;
+    }
+  }
+
+  s.turn.coach = nextCoach;
+  s.turn.phase = 'roll';
+  s.turn.dieRoll = null;
+  s.turn.pipsLeft = 0;
+  s.turn.movingPlayerId = null;
+  s.turn.playerStartPos = null;
+  s.turn.playerPath = [];
+  s.turn.isKickoff = false;
+  return s;
+}
+
+function applyDieRoll(state) {
+  const s = deepClone(state);
+  s.turn.dieRoll = rollDie();
+  s.turn.pipsLeft = s.turn.dieRoll;
+  s.turn.phase = 'select_player';
+  return s;
+}
+
+function applyPostGoalKickIn(state, keeperCol, keeperRow) {
+  // The defeated team's goalie kicks the ball back in.
+  const s = deepClone(state);
+  const concedingTeam = s.turn.coach === 'yellow' ? 'blue' : 'yellow';
+  // (The team that CONCEDED places their goalie and kicks in)
+  // Wait — re-reading rules: "The defeated coach places his goalie..."
+  // "defeated" = the one who conceded. That team's goalie brings ball in.
+  const goalie = s.players[concedingTeam].find(p => p.isGoalie);
+
+  // Validate keeper space belongs to conceding team
+  const validSpaces = concedingTeam === 'yellow' ? BOARD.yellowKeeperSpaces : BOARD.blueKeeperSpaces;
+  if (!validSpaces.some(sp => sp.col === keeperCol && sp.row === keeperRow)) return null;
+
+  goalie.col = keeperCol;
+  goalie.row = keeperRow;
+  s.ball = {col: keeperCol, row: keeperRow};
+
+  // Roll die (reroll 1s)
+  let die = rollDie();
+  while (die === 1) die = rollDie();
+
+  s.turn.coach = concedingTeam;
+  s.turn.dieRoll = die;
+  s.turn.pipsLeft = die;
+  s.turn.kickPipsLeft = die;
+  s.turn.kickOrigin = {col: keeperCol, row: keeperRow};
+  s.turn.curveUsed = false;
+  s.turn.ballTouchCount = 0;
+  s.turn.phase = 'kick_ball';
+  s.turn.isKickoff = false;
+  return s;
+}
+
+// ─── Deep Clone ───────────────────────────────────────────────────────────────
+
+function deepClone(obj) {
+  return JSON.parse(JSON.stringify(obj));
+}
+
+// ─── Exports ──────────────────────────────────────────────────────────────────
+
+window.Game = {
+  BOARD,
+  DIRECTIONS,
+  createInitialState,
+  startGame,
+  applySetupRoll,
+  isValidPlacement,
+  applySetupPlace,
+  applyKickoffRoll,
+  rollDie,
+  getAllPlayers,
+  getPlayer,
+  playerAt,
+  isOnBoard,
+  isInsideLines,
+  isKeeperSpace,
+  isInPenaltyArea,
+  posEq,
+  getReachableCells,
+  getBallTrajectories,
+  is45DegreeTurn,
+  wouldEnclose,
+  countOutfieldersInPenaltyArea,
+  applyPlayerMove,
+  applyBallMove,
+  applyDieRoll,
+  endTurn,
+  applyPostGoalKickIn,
+  deepClone,
+};
+})();
