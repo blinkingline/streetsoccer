@@ -253,7 +253,18 @@
     let bestTrajectory = null;
     const candidates = []; // for debug logging
 
-    const playerMoves = enumeratePlayerMoves(state);
+    let playerMoves = enumeratePlayerMoves(state);
+
+    // Easy: only consider the 3 player moves that get closest to the ball.
+    // This makes the AI simple and beatable — it just chases the ball.
+    if (state.difficulty === 'easy') {
+      playerMoves.sort((a, b) => {
+        const da = Math.abs(a.targetCol - state.ball.col) + Math.abs(a.targetRow - state.ball.row);
+        const db = Math.abs(b.targetCol - state.ball.col) + Math.abs(b.targetRow - state.ball.row);
+        return da - db;
+      });
+      playerMoves = playerMoves.slice(0, 3);
+    }
 
     for (const pm of playerMoves) {
       const afterMove = applyPlayerMove(state, pm.playerId, pm.targetCol, pm.targetRow);
