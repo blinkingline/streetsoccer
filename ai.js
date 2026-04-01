@@ -128,7 +128,13 @@
 
     // Ball proximity to yellow goal (blue attacks left)
     score -= state.ball.col * 25;
+    // Tiered bonuses for attacking depth — resist kicking back out of good positions
     if (state.ball.col <= 4) score += 55;
+    if (state.ball.col <= 2) score += 50;  // deep in yellow's half
+    if (state.ball.col <= 1) score += 30;  // near yellow goal
+    // Extra penalty for ball stuck in blue's own defensive third
+    if (state.ball.col >= 7) score -= 60;
+    if (state.ball.col >= 8) score -= 60;  // stacks: col 8 = -120, col 9 = -120
 
     const bluePlayers = state.players.blue;
     const yellowPlayers = state.players.yellow;
@@ -230,13 +236,21 @@
   function enumerateBallMoves(state) {
     const { getBallTrajectories } = window.Game;
     const { ball, turn } = state;
-    return getBallTrajectories(
-      state,
-      ball.col, ball.row,
-      turn.kickPipsLeft,
-      'blue',
-      turn.curveUsed
+    const trajs = getBallTrajectories(
+      state, ball.col, ball.row,
+      turn.kickPipsLeft, 'blue', turn.curveUsed
     );
+    // Deduplicate by final destination — multiple paths (straight vs. curved) can
+    // reach the same cell; keep only the first trajectory to each endpoint.
+    const seen = new Set();
+    return trajs.filter(t => {
+      if (!t.cells || t.cells.length === 0) return true;
+      const last = t.cells[t.cells.length - 1];
+      const key = `${last.col},${last.row}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
   }
 
   // ─── AI Turn ─────────────────────────────────────────────────────────────────
