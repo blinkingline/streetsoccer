@@ -337,14 +337,17 @@
         // advancement, prefers forward passes when strategic scores are equal).
         const baseScore = evaluate(res.state);
         if (AI_DEBUG) {
-          const ballDest = res.traj ? res.traj.cells[res.traj.cells.length - 1] : null;
-          candidates.push({
-            player: pm.playerId,
-            moveTo: `(${pm.targetCol},${pm.targetRow})`,
-            ballTo: ballDest ? `(${ballDest.col},${ballDest.row})` : 'no kick',
-            score2ply: isFinite(currentScore) ? Math.round(currentScore) : currentScore,
-            score1ply: Math.round(baseScore),
-          });
+          try {
+            const cells = res.traj?.cells;
+            const ballDest = cells && cells.length > 0 ? cells[cells.length - 1] : null;
+            candidates.push({
+              player: pm.playerId,
+              moveTo: `(${pm.targetCol},${pm.targetRow})`,
+              ballTo: ballDest ? `(${ballDest.col},${ballDest.row})` : 'no kick',
+              score2ply: isFinite(currentScore) ? Math.round(currentScore) : String(currentScore),
+              score1ply: isFinite(baseScore) ? Math.round(baseScore) : String(baseScore),
+            });
+          } catch(e) { /* never crash AI for debug */ }
         }
         if (currentScore > bestScore ||
             (currentScore === bestScore && baseScore > bestBaseScore)) {
@@ -357,12 +360,14 @@
     }
 
     if (AI_DEBUG && candidates.length > 0) {
-      candidates.sort((a, b) => b.score2ply - a.score2ply || b.score1ply - a.score1ply);
-      const chosen = bestPlayerMove
-        ? `${bestPlayerMove.playerId} → (${bestPlayerMove.targetCol},${bestPlayerMove.targetRow})`
-        : 'none';
-      console.log(`%c[AI MOVE] ${chosen}  2ply:${Math.round(bestScore)}  1ply:${Math.round(bestBaseScore)}`, 'color:cyan;font-weight:bold');
-      console.table(candidates.slice(0, 10));
+      try {
+        candidates.sort((a, b) => (b.score2ply - a.score2ply) || (b.score1ply - a.score1ply));
+        const chosen = bestPlayerMove
+          ? `${bestPlayerMove.playerId} → (${bestPlayerMove.targetCol},${bestPlayerMove.targetRow})`
+          : 'none';
+        console.log(`%c[AI MOVE] ${chosen}  2ply:${Math.round(bestScore)}  1ply:${Math.round(bestBaseScore)}`, 'color:cyan;font-weight:bold');
+        console.table(candidates.slice(0, 10));
+      } catch(e) { console.warn('[AI debug] logging error:', e); }
     }
 
     return { playerMove: bestPlayerMove, trajectory: bestTrajectory };
