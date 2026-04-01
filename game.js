@@ -381,14 +381,13 @@ function wouldViolateAntiKilljoy(state, movingTeam, movedPlayerId, newCol, newRo
     const {col, row} = queue.shift();
     if (col === BOARD.colMin) borders.add('left');
     if (col === BOARD.colMax) borders.add('right');
-    if (row === BOARD.outsideRowMin) borders.add('top');
-    if (row === BOARD.outsideRowMax) borders.add('bottom');
+    if (row === 0) borders.add('top');
+    if (row === BOARD.rows - 1) borders.add('bottom');
 
     for (const [dc, dr] of [[1,0],[-1,0],[0,1],[0,-1]]) {
       const nc = col + dc;
       const nr = row + dr;
-      if (nc < BOARD.colMin || nc > BOARD.colMax ||
-          nr < BOARD.outsideRowMin || nr > BOARD.outsideRowMax) continue;
+      if (!isInsideLines(nc, nr)) continue;
       const key = `${nc},${nr}`;
       if (visited.has(key) || blocked.has(key)) continue;
       visited.add(key);
