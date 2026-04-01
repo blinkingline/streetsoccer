@@ -359,11 +359,10 @@
     if (AI_DEBUG && candidates.length > 0) {
       candidates.sort((a, b) => b.score2ply - a.score2ply || b.score1ply - a.score1ply);
       const chosen = bestPlayerMove
-        ? { player: bestPlayerMove.playerId, moveTo: `(${bestPlayerMove.targetCol},${bestPlayerMove.targetRow})` }
-        : null;
-      console.groupCollapsed(`[AI] turn — chose ${chosen?.player} → ${chosen?.moveTo} (2ply:${Math.round(bestScore)} 1ply:${Math.round(bestBaseScore)})`);
+        ? `${bestPlayerMove.playerId} → (${bestPlayerMove.targetCol},${bestPlayerMove.targetRow})`
+        : 'none';
+      console.log(`%c[AI MOVE] ${chosen}  2ply:${Math.round(bestScore)}  1ply:${Math.round(bestBaseScore)}`, 'color:cyan;font-weight:bold');
       console.table(candidates.slice(0, 10));
-      console.groupEnd();
     }
 
     return { playerMove: bestPlayerMove, trajectory: bestTrajectory };
