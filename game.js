@@ -48,7 +48,6 @@ function createInitialState(difficulty = 'easy') {
       kickDir: null,
       kickPipsLeft: 0,
       isKickoff: false,
-      chainedPlayerIds: [],
     },
     setup: {
       yellowRoll: null,
@@ -290,14 +289,13 @@ function getBallTrajectories(state, fromCol, fromRow, pipsForBall, ownTeam, curv
     const blockedByOpponent = opponentPlayers.some(p => p.col === nc && p.row === nr);
     if (blockedByOpponent) return;
 
-    // Check own player (chain) — but not players who already touched the ball this kick sequence
-    const usedIds = state.turn.chainedPlayerIds || [];
-    const alreadyUsedPlayer = ownPlayers.find(p => p.col === nc && p.row === nr && usedIds.includes(p.id));
-    if (alreadyUsedPlayer) return; // ball blocked by already-touched own player
+    // Check own player (chain)
     const chainPlayer = ownPlayers.find(p => p.col === nc && p.row === nr);
     if (chainPlayer) {
+      // Only allow chain if pips will actually decrease (prevents adjacent passing loops).
+      // A chain at distance 1 gives kickPipsLeft = pipsForBall (no progress); skip it.
+      if (pipsLeft >= pipsForBall) return;
       // Ball passes through/to own player — this segment ends; a new kick starts
-      // Record this as a valid "chain" endpoint
       trajectories.push({
         cells: [...cells, {col:nc, row:nr}],
         endsAtGoal: false,
@@ -526,7 +524,6 @@ function applyKickoffRoll(state, yellowRoll, blueRoll) {
   s.turn.kickOrigin = {...s.ball};
   s.turn.curveUsed = false;
   s.turn.ballTouchCount = 0;
-  s.turn.chainedPlayerIds = [];
 
   return s;
 }
@@ -555,7 +552,6 @@ function applyPlayerMove(state, playerId, targetCol, targetRow) {
     s.turn.kickOrigin = {col: targetCol, row: targetRow};
     s.turn.curveUsed = false;
     s.turn.ballTouchCount = 0;
-    s.turn.chainedPlayerIds = [playerId];
   } else {
     s.turn.pipsLeft = move.pipsLeft;
     if (s.turn.pipsLeft === 0) {
@@ -597,7 +593,6 @@ function applyBallMove(state, trajectory) {
     s.turn.ballTouchCount++;
     s.turn.curveUsed = false;  // reset curve for next segment
     s.turn.kickOrigin = {col: lastCell.col, row: lastCell.row};
-    s.turn.chainedPlayerIds = [...(s.turn.chainedPlayerIds || []), trajectory.chainPlayer];
     s.turn.phase = 'kick_ball';
   } else {
     // Ball stops here, turn ends
@@ -683,7 +678,6 @@ function applyPostGoalKickIn(state, keeperCol, keeperRow) {
   s.turn.kickOrigin = {col: keeperCol, row: keeperRow};
   s.turn.curveUsed = false;
   s.turn.ballTouchCount = 0;
-  s.turn.chainedPlayerIds = [];
   s.turn.phase = 'kick_ball';
   s.turn.isKickoff = false;
   return s;
