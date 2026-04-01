@@ -227,6 +227,8 @@
 
   // ─── AI Turn ─────────────────────────────────────────────────────────────────
 
+  const AI_DEBUG = true; // set false to silence move logging
+
   function chooseBestMove(state) {
     const { applyPlayerMove, applyBallMove, endTurn, deepClone } = window.Game;
     const isExpert = state.difficulty === 'expert';
@@ -235,6 +237,7 @@
     let bestBaseScore = -Infinity;  // tiebreaker: 1-ply eval when 2-ply scores tie
     let bestPlayerMove = null;
     let bestTrajectory = null;
+    const candidates = []; // for debug logging
 
     const playerMoves = enumeratePlayerMoves(state);
 
@@ -333,6 +336,16 @@
         // Primary sort: 2-ply score. Tiebreaker: 1-ply base eval (rewards ball
         // advancement, prefers forward passes when strategic scores are equal).
         const baseScore = evaluate(res.state);
+        if (AI_DEBUG) {
+          const ballDest = res.traj ? res.traj.cells[res.traj.cells.length - 1] : null;
+          candidates.push({
+            player: pm.playerId,
+            moveTo: `(${pm.targetCol},${pm.targetRow})`,
+            ballTo: ballDest ? `(${ballDest.col},${ballDest.row})` : 'no kick',
+            score2ply: isFinite(currentScore) ? Math.round(currentScore) : currentScore,
+            score1ply: Math.round(baseScore),
+          });
+        }
         if (currentScore > bestScore ||
             (currentScore === bestScore && baseScore > bestBaseScore)) {
           bestScore = currentScore;
@@ -341,6 +354,16 @@
           bestTrajectory = res.traj;
         }
       }
+    }
+
+    if (AI_DEBUG && candidates.length > 0) {
+      candidates.sort((a, b) => b.score2ply - a.score2ply || b.score1ply - a.score1ply);
+      const chosen = bestPlayerMove
+        ? { player: bestPlayerMove.playerId, moveTo: `(${bestPlayerMove.targetCol},${bestPlayerMove.targetRow})` }
+        : null;
+      console.groupCollapsed(`[AI] turn — chose ${chosen?.player} → ${chosen?.moveTo} (2ply:${Math.round(bestScore)} 1ply:${Math.round(bestBaseScore)})`);
+      console.table(candidates.slice(0, 10));
+      console.groupEnd();
     }
 
     return { playerMove: bestPlayerMove, trajectory: bestTrajectory };
