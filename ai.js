@@ -35,10 +35,11 @@
       if (dist <= 3) score += (4 - dist) * 2;
     }
 
-    // Penalty: blue goal (right side) exposed
+    // Penalty: blue goal (right side) exposed — lighter when attacking
     const blueGoalie = bluePlayers.find(p => p.isGoalie);
     const distGoalieToGoal = Math.abs(blueGoalie.col - 9) + Math.abs(blueGoalie.row - 2.5);
-    score -= distGoalieToGoal * 3;
+    const goalieWeight = state.ball.col <= 4 ? 1 : 3;
+    score -= distGoalieToGoal * goalieWeight;
 
     // Bonus: ball in opponent's (yellow's) half
     if (state.ball.col <= 4) score += 40;
@@ -76,10 +77,11 @@
       if (dist <= 3) score += (4 - dist) * 3; // Hard AI values ball pressure more
     }
 
-    // Goal Defense: Check if blue goal is exposed (col 9, rows 2-3)
+    // Goal Defense: Check if blue goal is exposed — lighter when attacking
     const blueGoalie = bluePlayers.find(p => p.isGoalie);
     const distGoalieToGoal = Math.abs(blueGoalie.col - 9) + Math.abs(blueGoalie.row - 2.5);
-    score -= distGoalieToGoal * 5; // Stricter penalty for goalie wandering
+    const goalieWeight = state.ball.col <= 4 ? 1 : 5;
+    score -= distGoalieToGoal * goalieWeight;
 
     // Threat Assessment: Penalize leaving the ball adjacent to a yellow player
     for (const yp of yellowPlayers) {
@@ -138,10 +140,13 @@
       if (dist <= 4) score += (5 - dist) * 5;
     }
 
-    // Goalie must cover keeper spaces tightly
+    // Goalie must cover keeper spaces — weight depends on where the ball is.
+    // When attacking (ball in yellow's half, col <= 4), the keeper can push up;
+    // when defending (ball in blue's half, col >= 6), keeper must stay home.
     const blueGoalie = bluePlayers.find(p => p.isGoalie);
     const distGoalieToGoal = Math.abs(blueGoalie.col - 9) + Math.abs(blueGoalie.row - 2.5);
-    score -= distGoalieToGoal * 10;
+    const goalieWeight = state.ball.col <= 4 ? 2 : state.ball.col <= 6 ? 6 : 10;
+    score -= distGoalieToGoal * goalieWeight;
 
     // Yellow proximity threat
     for (const yp of yellowPlayers) {
