@@ -274,55 +274,61 @@
 
         if (isExpert) {
           // ─── 2-PLY: Simulate Human Response ───
-          // Assume Human rolls a 4 and takes their best move
-          const simHumanWorld = deepClone(res.state);
-          simHumanWorld.turn.coach = 'yellow';
-          simHumanWorld.turn.pipsLeft = 4;
-          simHumanWorld.turn.phase = 'select_player';
-          
-          const humanMoves = [];
-          for (const p of simHumanWorld.players.yellow) {
-            const reachable = window.Game.getReachableCells(simHumanWorld, p.id, 4);
-            for (const [key, info] of reachable) {
-              const [c, r] = key.split(',').map(Number);
-              humanMoves.push({ playerId: p.id, targetCol: c, targetRow: r, reachesBall: info.reachesBall });
-            }
-          }
+          // Average Yellow's best response over rolls 1–3 (expected value rather
+          // than pure worst-case), so the AI isn't paralysed by unlikely worst cases.
+          const SIM_ROLLS = [1, 2, 3];
+          let totalScore = 0;
 
-          // Find human's best move (which is the MINIMUM score for the AI)
-          let worstCaseForAI = Infinity;
-          for (const hm of humanMoves) {
-            const afterHuman = applyPlayerMove(simHumanWorld, hm.playerId, hm.targetCol, hm.targetRow);
-            if (!afterHuman) continue;
+          for (const simPips of SIM_ROLLS) {
+            const simHumanWorld = deepClone(res.state);
+            simHumanWorld.turn.coach = 'yellow';
+            simHumanWorld.turn.pipsLeft = simPips;
+            simHumanWorld.turn.phase = 'select_player';
 
-            let ev;
-            if (afterHuman.turn.phase === 'kick_ball') {
-              // Yellow reached the ball — simulate their best kick (2.5-ply).
-              // Yellow picks whichever trajectory hurts Blue most.
-              const yellowTrajs = window.Game.getBallTrajectories(
-                afterHuman, afterHuman.ball.col, afterHuman.ball.row,
-                afterHuman.turn.kickPipsLeft, 'yellow', afterHuman.turn.curveUsed
-              );
-              if (yellowTrajs.length === 0) {
-                ev = evaluate(afterHuman);
-              } else {
-                let worstFromKick = Infinity;
-                for (const yt of yellowTrajs) {
-                  const afterKick = window.Game.applyBallMove(afterHuman, yt);
-                  const s = evaluate(afterKick);
-                  if (s < worstFromKick) worstFromKick = s;
-                }
-                ev = worstFromKick;
+            const humanMoves = [];
+            for (const p of simHumanWorld.players.yellow) {
+              const reachable = window.Game.getReachableCells(simHumanWorld, p.id, simPips);
+              for (const [key, info] of reachable) {
+                const [c, r] = key.split(',').map(Number);
+                humanMoves.push({ playerId: p.id, targetCol: c, targetRow: r, reachesBall: info.reachesBall });
               }
-            } else {
-              ev = evaluate(afterHuman);
             }
 
-            if (ev < worstCaseForAI) worstCaseForAI = ev;
+            // Find Yellow's best move for this roll (worst case for AI)
+            let worstCaseForAI = Infinity;
+            for (const hm of humanMoves) {
+              const afterHuman = applyPlayerMove(simHumanWorld, hm.playerId, hm.targetCol, hm.targetRow);
+              if (!afterHuman) continue;
+
+              let ev;
+              if (afterHuman.turn.phase === 'kick_ball') {
+                // Yellow reached the ball — simulate their best kick (2.5-ply).
+                const yellowTrajs = window.Game.getBallTrajectories(
+                  afterHuman, afterHuman.ball.col, afterHuman.ball.row,
+                  afterHuman.turn.kickPipsLeft, 'yellow', afterHuman.turn.curveUsed
+                );
+                if (yellowTrajs.length === 0) {
+                  ev = evaluate(afterHuman);
+                } else {
+                  let worstFromKick = Infinity;
+                  for (const yt of yellowTrajs) {
+                    const afterKick = window.Game.applyBallMove(afterHuman, yt);
+                    const s = evaluate(afterKick);
+                    if (s < worstFromKick) worstFromKick = s;
+                  }
+                  ev = worstFromKick;
+                }
+              } else {
+                ev = evaluate(afterHuman);
+              }
+
+              if (ev < worstCaseForAI) worstCaseForAI = ev;
+            }
+
+            totalScore += (humanMoves.length === 0) ? evaluate(res.state) : worstCaseForAI;
           }
-          
-          // If human has no moves, use base evaluation
-          currentScore = (humanMoves.length === 0) ? evaluate(res.state) : worstCaseForAI;
+
+          currentScore = totalScore / SIM_ROLLS.length;
         } else {
           // ─── 1-PLY: Basic Evaluation ───
           currentScore = evaluate(res.state);
