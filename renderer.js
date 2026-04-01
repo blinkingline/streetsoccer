@@ -206,6 +206,29 @@
       }
     }
 
+    // Anti-killjoy blocked cells: shaded red background + X
+    if (uiState.antiKilljoyBlocked) {
+      for (const [key] of uiState.antiKilljoyBlocked) {
+        const [c, r] = key.split(',').map(Number);
+        const {x, y, w, h} = cellRect(c, r);
+        // Red tint
+        ctx.fillStyle = 'rgba(220,40,40,0.28)';
+        ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
+        // X mark
+        const pad = Math.min(w, h) * 0.18;
+        ctx.strokeStyle = 'rgba(220,40,40,0.75)';
+        ctx.lineWidth = Math.max(2, Math.min(w, h) * 0.1);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(x + pad, y + pad);
+        ctx.lineTo(x + w - pad, y + h - pad);
+        ctx.moveTo(x + w - pad, y + pad);
+        ctx.lineTo(x + pad, y + h - pad);
+        ctx.stroke();
+        ctx.lineCap = 'butt';
+      }
+    }
+
     // Ball trajectory preview
     if (uiState.trajectoryPreview && uiState.trajectoryPreview.length > 0) {
       ctx.strokeStyle = C.ballPath;

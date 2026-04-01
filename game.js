@@ -116,7 +116,7 @@ function posEq(a, b) {
 // Returns all cells reachable by the moving player (BFS on orthogonal moves).
 // stopsAtBall: true means we MUST stop if we reach the ball.
 // Returns map of { "col,row": { pipsUsed, path } }
-function getReachableCells(state, playerId, pipsAvailable) {
+function getReachableCells(state, playerId, pipsAvailable, skipAntiKilljoy = false) {
   const player = getPlayer(state, playerId);
   const startPos = {col: player.col, row: player.row};
   const ballPos = state.ball;
@@ -197,10 +197,12 @@ function getReachableCells(state, playerId, pipsAvailable) {
 
   // Anti-killjoy: remove any destination that would enclose the ball or cut off
   // the opponent's path to it.
-  for (const [key] of [...result]) {
-    const [nc, nr] = key.split(',').map(Number);
-    if (wouldViolateAntiKilljoy(state, team, playerId, nc, nr)) {
-      result.delete(key);
+  if (!skipAntiKilljoy) {
+    for (const [key] of [...result]) {
+      const [nc, nr] = key.split(',').map(Number);
+      if (wouldViolateAntiKilljoy(state, team, playerId, nc, nr)) {
+        result.delete(key);
+      }
     }
   }
 

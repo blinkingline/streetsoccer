@@ -54,7 +54,7 @@ const {
   BOARD,
   startGame, applyDieRoll, applyPlayerMove, applyBallMove,
   endTurn, applyPostGoalKickIn, getReachableCells, getBallTrajectories,
-  playerAt, deepClone, rollDie,
+  playerAt, deepClone, rollDie, wouldViolateAntiKilljoy,
 } = window.Game;
 
 let state     = null;
@@ -66,11 +66,12 @@ function freshUIState() {
   return {
     message: '',
     selectedPlayerId: null,
-    validMoves: null,        // Map<"col,row", moveInfo>
-    trajectoryPreview: null, // [{col,row},...] preview path
+    validMoves: null,           // Map<"col,row", moveInfo>
+    antiKilljoyBlocked: null,   // Map<"col,row", moveInfo> — reachable but blocked by AKJ
+    trajectoryPreview: null,    // [{col,row},...] preview path
     showRollButton: false,
     _rollButtonRect: null,
-    awaitingKeeperChoice: false,  // true when human must click a keeper space
+    awaitingKeeperChoice: false, // true when human must click a keeper space
   };
 }
 
@@ -116,10 +117,11 @@ function syncUIState() {
   const conceding = scorer === 'yellow' ? 'blue' : 'yellow';         // only relevant at post_goal
 
   // Reset
-  uiState.showRollButton     = false;
-  uiState.validMoves         = null;
-  uiState.selectedPlayerId   = null;
-  uiState.trajectoryPreview  = null;
+  uiState.showRollButton      = false;
+  uiState.validMoves          = null;
+  uiState.antiKilljoyBlocked  = null;
+  uiState.selectedPlayerId    = null;
+  uiState.trajectoryPreview   = null;
   uiState.awaitingKeeperChoice = false;
 
   if (phase === 'end') { showEndScreen(); return; }
@@ -173,6 +175,18 @@ function syncUIState() {
       if (scorer === 'yellow') {
         uiState.selectedPlayerId = state.turn.movingPlayerId;
         uiState.validMoves = getReachableCells(state, state.turn.movingPlayerId, state.turn.pipsLeft);
+        // Compute cells blocked specifically by anti-killjoy (reachable otherwise)
+        const allReachable = getReachableCells(state, state.turn.movingPlayerId, state.turn.pipsLeft, true);
+        const akjBlocked = new Map();
+        for (const [key, info] of allReachable) {
+          if (!uiState.validMoves.has(key)) {
+            const [nc, nr] = key.split(',').map(Number);
+            if (wouldViolateAntiKilljoy(state, 'yellow', state.turn.movingPlayerId, nc, nr)) {
+              akjBlocked.set(key, info);
+            }
+          }
+        }
+        uiState.antiKilljoyBlocked = akjBlocked.size > 0 ? akjBlocked : null;
         uiState.message = `${state.turn.pipsLeft} pip${state.turn.pipsLeft !== 1 ? 's' : ''} left \u2014 click destination`;
       } else {
         uiState.message = 'Blue (AI) is thinking\u2026';
