@@ -165,8 +165,8 @@ function getReachableCells(state, playerId, pipsAvailable) {
 
       if (nc === ballPos.col && nr === ballPos.row) {
         // Player stops at ball; remaining pips go to the kick.
-        // Non-goalies still cannot stop on a keeper space even to reach the ball.
-        if (!canStop) continue;
+        // Non-goalies may stop on a keeper space if the ball is there — they are
+        // displaced off it automatically after playing the ball (see applyBallMove).
         const pipsLeftAfterReach = pipsAvailable - newPipsUsed;
         result.set(key, {pipsUsed: newPipsUsed, pipsLeft: pipsLeftAfterReach, path: newPath, reachesBall: true});
         // Don't continue BFS past the ball
@@ -566,6 +566,35 @@ function applyPlayerMove(state, playerId, targetCol, targetRow) {
   return s;
 }
 
+// If a non-goalie kicks from a keeper space, displace them off it:
+// 1. One space toward the opposite goal (horizontal)
+// 2. (fallback) One space toward nearest sideline (vertical)
+// 3. (fallback) Two spaces toward the other sideline (vertical)
+function displaceFromKeeperSpace(s, player) {
+  const onYellowKeeper = BOARD.yellowKeeperSpaces.some(sp => sp.col === player.col && sp.row === player.row);
+  // Direction toward opposite goal: yellow keeper spaces (col 0) → right; blue (col 9) → left
+  const dc1 = onYellowKeeper ? 1 : -1;
+  // Nearest sideline: row 2 is closer to row 0 (dr=-1); row 3 is closer to row 5 (dr=+1)
+  const dr2 = player.row === 2 ? -1 : 1;
+  // Other sideline, 2 spaces: row 2 → dr=+2; row 3 → dr=-2
+  const dr3 = player.row === 2 ? 2 : -2;
+
+  const candidates = [
+    {col: player.col + dc1, row: player.row},
+    {col: player.col,       row: player.row + dr2},
+    {col: player.col,       row: player.row + dr3},
+  ];
+
+  for (const {col, row} of candidates) {
+    if (!isOnBoard(col, row)) continue;
+    if (playerAt(s, col, row)) continue;
+    player.col = col;
+    player.row = row;
+    return;
+  }
+  // All options blocked — leave in place (extremely rare edge case)
+}
+
 function applyBallMove(state, trajectory) {
   // Apply the chosen ball trajectory.
   const s = deepClone(state);
@@ -578,6 +607,14 @@ function applyBallMove(state, trajectory) {
     // Ball ends at the cell just before the goal line (since the last cell is inside the goal)
     const lastCell = trajectory.cells.length >= 2 ? trajectory.cells[trajectory.cells.length - 2] : s.turn.kickOrigin;
     s.ball = {col: lastCell.col, row: lastCell.row};
+    // Displace non-goalie who kicked from a keeper space (even on a goal)
+    const kickerPos = s.turn.kickOrigin;
+    const kicker = getAllPlayers(s).find(p => p.col === kickerPos.col && p.row === kickerPos.row);
+    if (kicker && !kicker.isGoalie) {
+      const onKeeper = isKeeperSpace(kickerPos.col, kickerPos.row, 'yellow') ||
+                       isKeeperSpace(kickerPos.col, kickerPos.row, 'blue');
+      if (onKeeper) displaceFromKeeperSpace(s, kicker);
+    }
     // In overtime, scoring ends the game immediately (sudden death)
     if (s.overtime) {
       s.turn.phase = 'end';
@@ -589,6 +626,15 @@ function applyBallMove(state, trajectory) {
 
   const lastCell = trajectory.cells.length > 0 ? trajectory.cells[trajectory.cells.length - 1] : s.turn.kickOrigin;
   s.ball = {col: lastCell.col, row: lastCell.row};
+
+  // Displace any non-goalie who kicked from a keeper space
+  const kickerPos = s.turn.kickOrigin;
+  const kicker = getAllPlayers(s).find(p => p.col === kickerPos.col && p.row === kickerPos.row);
+  if (kicker && !kicker.isGoalie) {
+    const onKeeper = isKeeperSpace(kickerPos.col, kickerPos.row, 'yellow') ||
+                     isKeeperSpace(kickerPos.col, kickerPos.row, 'blue');
+    if (onKeeper) displaceFromKeeperSpace(s, kicker);
+  }
 
   if (trajectory.chainPlayer) {
     // Ball reached an own player — continue kick from here
