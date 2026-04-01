@@ -158,12 +158,15 @@ function getReachableCells(state, playerId, pipsAvailable) {
       // Outfield players may pass through own keeper spaces but cannot stop on any.
       const isAnyKeeperSpace = isKeeperSpace(nc, nr, 'yellow') || isKeeperSpace(nc, nr, 'blue');
       const isGoalie = player.isGoalie;
+      const canStop = !(isAnyKeeperSpace && !isGoalie);
 
       const newPath = [...path, {col: nc, row: nr}];
       visited.set(key, {pipsUsed: newPipsUsed, path: newPath});
 
       if (nc === ballPos.col && nr === ballPos.row) {
-        // Player stops at ball; remaining pips go to the kick
+        // Player stops at ball; remaining pips go to the kick.
+        // Non-goalies still cannot stop on a keeper space even to reach the ball.
+        if (!canStop) continue;
         const pipsLeftAfterReach = pipsAvailable - newPipsUsed;
         result.set(key, {pipsUsed: newPipsUsed, pipsLeft: pipsLeftAfterReach, path: newPath, reachesBall: true});
         // Don't continue BFS past the ball
@@ -172,8 +175,6 @@ function getReachableCells(state, playerId, pipsAvailable) {
 
       // Non-ball cell: player must use ALL pips (rules require full movement unless hitting ball).
       // Only add to result when exactly pipsAvailable pips are spent.
-      // Non-goalies cannot stop on any keeper space (own or opponent's).
-      const canStop = !(isAnyKeeperSpace && !isGoalie);
 
       if (canStop && newPipsUsed === pipsAvailable) {
         result.set(key, {pipsUsed: newPipsUsed, pipsLeft: 0, path: newPath, reachesBall: false});
