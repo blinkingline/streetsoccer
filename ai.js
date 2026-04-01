@@ -25,7 +25,7 @@
 
     // Ball proximity to yellow goal (col -1, left side) — blue attacks left
     const ballDistToYellowGoal = state.ball.col; // lower is closer to col 0/goal
-    score -= ballDistToYellowGoal * 10;
+    score -= ballDistToYellowGoal * 20;
 
     // Blue player pressure near ball
     const bluePlayers = state.players.blue;
@@ -41,7 +41,7 @@
     score -= distGoalieToGoal * 3;
 
     // Bonus: ball in opponent's (yellow's) half
-    if (state.ball.col <= 4) score += 20;
+    if (state.ball.col <= 4) score += 40;
 
     return score;
   }
@@ -65,7 +65,7 @@
 
     // Ball proximity to yellow goal (col -1, left side) — blue attacks left
     const ballDistToYellowGoal = state.ball.col;
-    score -= ballDistToYellowGoal * 10;
+    score -= ballDistToYellowGoal * 20;
 
     // Blue player pressure near ball
     const bluePlayers = state.players.blue;
@@ -102,7 +102,7 @@
     }
 
     // Bonus: ball in opponent's (yellow's) half
-    if (state.ball.col <= 4) score += 20;
+    if (state.ball.col <= 4) score += 40;
 
     return score;
   }
@@ -125,8 +125,8 @@
     score -= state.turn.ballTouchCount * 15;
 
     // Ball proximity to yellow goal (blue attacks left)
-    score -= state.ball.col * 15;
-    if (state.ball.col <= 4) score += 35;
+    score -= state.ball.col * 25;
+    if (state.ball.col <= 4) score += 55;
 
     const bluePlayers = state.players.blue;
     const yellowPlayers = state.players.yellow;
