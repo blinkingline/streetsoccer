@@ -265,6 +265,8 @@ function getBallTrajectories(state, fromCol, fromRow, pipsForBall, ownTeam, curv
     // The CURRENT cell (col, row) is the last space before the ball exits —
     // it must be a keeper space for the goal to count.
     if (nc < BOARD.colMin) {
+      // Disallow scoring during kickoff turn
+      if (state.turn.isKickoff) return;
       // Crossed left boundary — blue scores if last cell was yellow's keeper space
       const isKeeper = BOARD.yellowKeeperSpaces.some(s => s.col === col && s.row === row);
       if (isKeeper) {
@@ -273,6 +275,8 @@ function getBallTrajectories(state, fromCol, fromRow, pipsForBall, ownTeam, curv
       return;
     }
     if (nc > BOARD.colMax) {
+      // Disallow scoring during kickoff turn
+      if (state.turn.isKickoff) return;
       // Crossed right boundary — yellow scores if last cell was blue's keeper space
       const isKeeper = BOARD.blueKeeperSpaces.some(s => s.col === col && s.row === row);
       if (isKeeper) {
@@ -514,7 +518,7 @@ function applyKickoffRoll(state, yellowRoll, blueRoll) {
   }
   
   s.turn.coach = kickoffCoach;
-  s.turn.dieRoll = s.kickoff[kickoffCoach + 'Roll'];
+  s.turn.dieRoll = pips;
   s.turn.pipsLeft = pips;
   s.turn.phase = 'kick_ball';
   s.turn.isKickoff = true;
@@ -590,14 +594,74 @@ function applyBallMove(state, trajectory) {
     s.turn.kickPipsLeft = chainPips + 1;
     s.turn.ballTouchCount++;
     s.turn.curveUsed = false;  // reset curve for next segment
+    
+    // Anti-killjoy: shift player who just kicked it
+    const kicker = playerAt(s, s.turn.kickOrigin.col, s.turn.kickOrigin.row);
+    if (kicker && !kicker.isGoalie) {
+       const shifted = shiftOutfielderFromKeeperSpace(s, kicker.id);
+       s.players = shifted.players; // Update player positions
+    }
+
     s.turn.kickOrigin = {col: lastCell.col, row: lastCell.row};
     s.turn.phase = 'kick_ball';
   } else {
     // Ball stops here, turn ends
     s.turn.phase = 'end_turn';
+    // Anti-killjoy: shift player who just kicked it
+    const kicker = playerAt(s, s.turn.kickOrigin.col, s.turn.kickOrigin.row);
+    if (kicker && !kicker.isGoalie) {
+       const shifted = shiftOutfielderFromKeeperSpace(s, kicker.id);
+       s.players = shifted.players;
+    }
   }
 
   return s;
+}
+
+function canOccupy(state, col, row) {
+  if (col < 0 || col > 9 || row < 0 || row > 5) return false;
+  if (playerAt(state, col, row)) return false;
+  if (state.ball.col === col && state.ball.row === row) return false;
+  return true;
+}
+
+function shiftOutfielderFromKeeperSpace(state, playerId) {
+    const s = deepClone(state);
+    const p = getPlayer(s, playerId);
+    if (!p || p.isGoalie) return s;
+
+    const team = playerId.startsWith('y') ? 'yellow' : 'blue';
+    const ks = team === 'yellow' ? BOARD.yellowKeeperSpaces : BOARD.blueKeeperSpaces;
+    
+    // Check if player is currently in one of their own keeper spaces
+    if (!ks.some(space => space.col === p.col && space.row === p.row)) return s;
+
+    // Shift rules: toward opposite goal, or nearest sideline, or 2 spaces sideline
+    const dc = (team === 'yellow') ? 1 : -1;
+
+    // 1. Toward opposite goal
+    if (canOccupy(s, p.col + dc, p.row)) {
+        p.col += dc;
+        return s;
+    }
+
+    // 2. Nearest sideline
+    const rowOptions = (p.row <= 2) ? [p.row - 1, p.row + 1] : [p.row + 1, p.row - 1];
+    for (const nr of rowOptions) {
+        if (canOccupy(s, p.col, nr)) {
+            p.row = nr;
+            return s;
+        }
+    }
+
+    // 3. 2 spaces sideline
+    const farRow = (p.row <= 2) ? p.row + 2 : p.row - 2;
+    if (canOccupy(s, p.col, farRow)) {
+        p.row = farRow;
+        return s;
+    }
+
+    return s;
 }
 
 function endTurn(state) {
@@ -652,14 +716,31 @@ function applyPostGoalKickIn(state, keeperCol, keeperRow) {
   // The defeated team's goalie kicks the ball back in.
   const s = deepClone(state);
   const concedingTeam = s.turn.coach === 'yellow' ? 'blue' : 'yellow';
-  // (The team that CONCEDED places their goalie and kicks in)
-  // Wait — re-reading rules: "The defeated coach places his goalie..."
-  // "defeated" = the one who conceded. That team's goalie brings ball in.
   const goalie = s.players[concedingTeam].find(p => p.isGoalie);
 
   // Validate keeper space belongs to conceding team
   const validSpaces = concedingTeam === 'yellow' ? BOARD.yellowKeeperSpaces : BOARD.blueKeeperSpaces;
   if (!validSpaces.some(sp => sp.col === keeperCol && sp.row === keeperRow)) return null;
+
+  // Paranoid displacement: goalie MUST have this space.
+  const occupant = playerAt(s, keeperCol, keeperRow);
+  if (occupant && occupant.id !== goalie.id) {
+    // Try to nudge them out of the way
+    let nudged = false;
+    for (const [dc, dr] of [[0,1],[0,-1],[1,0],[-1,0],[1,1],[1,-1],[-1,1],[-1,-1]]) {
+      if (canOccupy(s, keeperCol + dc, keeperRow + dr)) {
+        occupant.col = keeperCol + dc;
+        occupant.row = keeperRow + dr;
+        nudged = true;
+        break;
+      }
+    }
+    // If absolutely boxed in, force teleport them to the center line
+    if (!nudged) {
+      occupant.col = 4;
+      occupant.row = 2;
+    }
+  }
 
   goalie.col = keeperCol;
   goalie.row = keeperRow;
