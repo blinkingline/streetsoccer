@@ -158,7 +158,16 @@ function getReachableCells(state, playerId, pipsAvailable) {
       // Outfield players may pass through own keeper spaces but cannot stop on any.
       const isAnyKeeperSpace = isKeeperSpace(nc, nr, 'yellow') || isKeeperSpace(nc, nr, 'blue');
       const isGoalie = player.isGoalie;
-      const canStop = !(isAnyKeeperSpace && !isGoalie);
+      let canStop = !(isAnyKeeperSpace && !isGoalie);
+
+      // Max 1 outfielder in own penalty area: block if destination is own penalty area
+      // and another outfielder from this team is already there.
+      if (canStop && !isGoalie && isInPenaltyArea(nc, nr, team)) {
+        const othersInPenalty = state.players[team].filter(p =>
+          p.id !== playerId && !p.isGoalie && isInPenaltyArea(p.col, p.row, team)
+        ).length;
+        if (othersInPenalty >= 1) canStop = false;
+      }
 
       const newPath = [...path, {col: nc, row: nr}];
       visited.set(key, {pipsUsed: newPipsUsed, path: newPath});
@@ -488,6 +497,12 @@ function isValidPlacement(state, team, col, row) {
   const hasGoaliePlaced = placed.some(p => p.isGoalie);
   
   if (isC1 && hasGoaliePlaced) return false; // Already have a goalie!
+
+  // Max 1 outfielder in own penalty area during setup
+  if (!isC1 && isInPenaltyArea(col, row, team)) {
+    const outfieldersInPenalty = placed.filter(p => !p.isGoalie && isInPenaltyArea(p.col, p.row, team)).length;
+    if (outfieldersInPenalty >= 1) return false;
+  }
 
   // Check what conditions are satisfied by existing players
   let hasC1 = hasGoaliePlaced || isC1;
