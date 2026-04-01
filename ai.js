@@ -232,6 +232,7 @@
     const isExpert = state.difficulty === 'expert';
 
     let bestScore = -Infinity;
+    let bestBaseScore = -Infinity;  // tiebreaker: 1-ply eval when 2-ply scores tie
     let bestPlayerMove = null;
     let bestTrajectory = null;
 
@@ -329,8 +330,13 @@
           return { playerMove: pm, trajectory: res.traj };
         }
 
-        if (currentScore > bestScore) {
+        // Primary sort: 2-ply score. Tiebreaker: 1-ply base eval (rewards ball
+        // advancement, prefers forward passes when strategic scores are equal).
+        const baseScore = evaluate(res.state);
+        if (currentScore > bestScore ||
+            (currentScore === bestScore && baseScore > bestBaseScore)) {
           bestScore = currentScore;
+          bestBaseScore = baseScore;
           bestPlayerMove = pm;
           bestTrajectory = res.traj;
         }
