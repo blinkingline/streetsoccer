@@ -48,7 +48,6 @@ function createInitialState(difficulty = 'easy') {
       kickDir: null,
       kickPipsLeft: 0,
       isKickoff: false,
-      chainedFrom: null,  // position the ball just came from via chain (blocks passing straight back)
     },
     setup: {
       yellowRoll: null,
@@ -312,9 +311,6 @@ function getBallTrajectories(state, fromCol, fromRow, pipsForBall, ownTeam, curv
     // Check own player (chain)
     const chainPlayer = ownPlayers.find(p => p.col === nc && p.row === nr);
     if (chainPlayer) {
-      // Don't allow passing straight back to where the ball just came from (prevents A↔B loops)
-      const chainedFrom = state.turn.chainedFrom;
-      if (chainedFrom && chainPlayer.col === chainedFrom.col && chainPlayer.row === chainedFrom.row) return;
       // Ball passes through/to own player — this segment ends; a new kick starts
       trajectories.push({
         cells: [...cells, {col:nc, row:nr}],
@@ -579,8 +575,7 @@ function applyKickoffRoll(state, yellowRoll, blueRoll) {
   s.turn.kickOrigin = {...s.ball};
   s.turn.curveUsed = false;
   s.turn.ballTouchCount = 0;
-  s.turn.chainedFrom = null;
-
+  
   return s;
 }
 
@@ -608,8 +603,7 @@ function applyPlayerMove(state, playerId, targetCol, targetRow) {
     s.turn.kickOrigin = {col: targetCol, row: targetRow};
     s.turn.curveUsed = false;
     s.turn.ballTouchCount = 0;
-    s.turn.chainedFrom = null;
-  } else {
+      } else {
     s.turn.pipsLeft = move.pipsLeft;
     if (s.turn.pipsLeft === 0) {
       s.turn.phase = 'end_turn';
@@ -695,13 +689,11 @@ function applyBallMove(state, trajectory) {
     s.turn.kickPipsLeft = chainPips + 1;
     s.turn.ballTouchCount++;
     s.turn.curveUsed = false;  // reset curve for next segment
-    s.turn.chainedFrom = {...s.turn.kickOrigin};  // record where we came from so we can't pass straight back
     s.turn.kickOrigin = {col: lastCell.col, row: lastCell.row};
     s.turn.phase = 'kick_ball';
   } else {
     // Ball stops here, turn ends
-    s.turn.chainedFrom = null;
-    s.turn.phase = 'end_turn';
+        s.turn.phase = 'end_turn';
   }
 
   return s;
@@ -795,8 +787,7 @@ function applyPostGoalKickIn(state, keeperCol, keeperRow) {
   s.turn.kickOrigin = {col: keeperCol, row: keeperRow};
   s.turn.curveUsed = false;
   s.turn.ballTouchCount = 0;
-  s.turn.chainedFrom = null;
-  s.turn.phase = 'kick_ball';
+    s.turn.phase = 'kick_ball';
   s.turn.isKickoff = false;
   return s;
 }

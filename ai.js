@@ -375,19 +375,24 @@
       gameController.setState(state);
       await sleep(AI_DELAY_MS);
 
-      // Handle chain kicks
+      // Handle chain kicks. Cap at 4 chains to prevent back-and-forth loops —
+      // after the cap, only non-chain trajectories are considered.
+      let chainCount = 0;
       while (state.turn.phase === 'kick_ball') {
-        const chainTrajs = enumerateBallMoves(state);
-        if (chainTrajs.length === 0) break;
-        // Pick best chain trajectory
-        let bestChain = chainTrajs[0];
+        let candidates = enumerateBallMoves(state);
+        if (candidates.length === 0) break;
+        if (chainCount >= 4) {
+          const nonChain = candidates.filter(t => !t.chainPlayer);
+          if (nonChain.length > 0) candidates = nonChain;
+        }
+        let bestChain = candidates[0];
         let bestChainScore = -Infinity;
-        for (const ct of chainTrajs) {
-          const { applyBallMove: abm } = window.Game;
+        for (const ct of candidates) {
           const after = applyBallMove(state, ct);
           const s = evaluate(after);
           if (s > bestChainScore) { bestChainScore = s; bestChain = ct; }
         }
+        if (bestChain.chainPlayer) chainCount++;
         state = applyBallMove(state, bestChain);
         gameController.setState(state);
         await sleep(AI_DELAY_MS);
