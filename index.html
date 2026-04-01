@@ -394,13 +394,19 @@ async function runAINormalTurn() {
     render();
     await sleep(400);
 
-    // Handle chain kicks
+    // Handle chain kicks (cap at 4 to prevent infinite loops)
+    let chainCount = 0;
     while (state.turn.phase === 'kick_ball') {
-      const chainTrajs = getBallTrajectories(
+      let chainTrajs = getBallTrajectories(
         state, state.ball.col, state.ball.row,
         state.turn.kickPipsLeft, 'blue', state.turn.curveUsed
       );
       if (chainTrajs.length === 0) break;
+      // After cap, only allow non-chain (non-player-bounce) trajectories
+      if (chainCount >= 4) {
+        const nonChain = chainTrajs.filter(t => !t.chainPlayer);
+        if (nonChain.length > 0) chainTrajs = nonChain;
+      }
       let bestChain = chainTrajs[0];
       let bestScore = -Infinity;
       const kickCandidates = [];
@@ -419,6 +425,7 @@ async function runAINormalTurn() {
           console.table(kickCandidates);
         } catch(e) {}
       }
+      if (bestChain.chainPlayer) chainCount++;
       state = applyBallMove(state, bestChain);
       syncUIState();
       render();
