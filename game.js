@@ -153,14 +153,10 @@ function getReachableCells(state, playerId, pipsAvailable) {
       const existing = visited.get(key);
       if (existing && existing.pipsUsed <= newPipsUsed) continue;
 
-      // Anti-kill-joy: only goalie may END in keeper spaces of own team
-      // (we allow passing through, but flag ending there)
-      const isOwnKeeperSpace = isKeeperSpace(nc, nr, team);
+      // Anti-kill-joy: only a goalie may END on any keeper space.
+      // Outfield players may pass through own keeper spaces but cannot stop on any.
+      const isAnyKeeperSpace = isKeeperSpace(nc, nr, 'yellow') || isKeeperSpace(nc, nr, 'blue');
       const isGoalie = player.isGoalie;
-      if (isOwnKeeperSpace && !isGoalie) {
-        // Can pass through but cannot stop here (unless ball is there)
-        // We still allow reaching ball there; handled at kick phase
-      }
 
       const newPath = [...path, {col: nc, row: nr}];
       visited.set(key, {pipsUsed: newPipsUsed, path: newPath});
@@ -175,8 +171,8 @@ function getReachableCells(state, playerId, pipsAvailable) {
 
       // Non-ball cell: player must use ALL pips (rules require full movement unless hitting ball).
       // Only add to result when exactly pipsAvailable pips are spent.
-      // Passing through own keeper space is allowed; stopping there is only for goalie.
-      const canStop = !(isOwnKeeperSpace && !isGoalie);
+      // Non-goalies cannot stop on any keeper space (own or opponent's).
+      const canStop = !(isAnyKeeperSpace && !isGoalie);
 
       if (canStop && newPipsUsed === pipsAvailable) {
         result.set(key, {pipsUsed: newPipsUsed, pipsLeft: 0, path: newPath, reachesBall: false});
@@ -428,10 +424,14 @@ function isValidPlacement(state, team, col, row) {
   
   const keeperSpaces = isYellow ? BOARD.yellowKeeperSpaces : BOARD.blueKeeperSpaces;
   const isC1 = keeperSpaces.some(s => s.col === col && s.row === row);
-  
+
+  // Cannot place any player at the opponent's keeper spaces
+  const oppKeeperSpaces = isYellow ? BOARD.blueKeeperSpaces : BOARD.yellowKeeperSpaces;
+  if (oppKeeperSpaces.some(s => s.col === col && s.row === row)) return false;
+
   const ownCenter = isYellow ? [{col:4,row:2}, {col:4,row:3}] : [{col:5,row:2}, {col:5,row:3}];
   const isC2 = ownCenter.some(s => s.col === col && s.row === row);
-  
+
   const oppCenter = isYellow ? [{col:5,row:2}, {col:5,row:3}] : [{col:4,row:2}, {col:4,row:3}];
   if (oppCenter.some(s => s.col === col && s.row === row)) return false; // Rule: no opponent center
   
@@ -659,9 +659,11 @@ function applyPostGoalKickIn(state, keeperCol, keeperRow) {
   // "defeated" = the one who conceded. That team's goalie brings ball in.
   const goalie = s.players[concedingTeam].find(p => p.isGoalie);
 
-  // Validate keeper space belongs to conceding team
+  // Validate keeper space belongs to conceding team and is not occupied by the opponent
   const validSpaces = concedingTeam === 'yellow' ? BOARD.yellowKeeperSpaces : BOARD.blueKeeperSpaces;
   if (!validSpaces.some(sp => sp.col === keeperCol && sp.row === keeperRow)) return null;
+  const occ = playerAt(s, keeperCol, keeperRow);
+  if (occ && !occ.id.startsWith(concedingTeam[0])) return null; // blocked by opponent player
 
   goalie.col = keeperCol;
   goalie.row = keeperRow;
