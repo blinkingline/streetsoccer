@@ -365,8 +365,8 @@
         const chosen = bestPlayerMove
           ? `${bestPlayerMove.playerId} → (${bestPlayerMove.targetCol},${bestPlayerMove.targetRow})`
           : 'none';
-        console.log(`%c[AI MOVE] ${chosen}  2ply:${Math.round(bestScore)}  1ply:${Math.round(bestBaseScore)}`, 'color:cyan;font-weight:bold');
-        console.table(candidates.slice(0, 10));
+        console.log(`%c[AI MOVE] ${chosen}  2ply:${Math.round(bestScore)}  1ply:${Math.round(bestBaseScore)}  (${candidates.length} candidates)`, 'color:cyan;font-weight:bold');
+        console.table(candidates);
       } catch(e) { console.warn('[AI debug] logging error:', e); }
     }
 
@@ -439,5 +439,5 @@
     }
   }
 
-  window.AI = { chooseBestMove, evaluate };
+  window.AI = { chooseBestMove, evaluate, get DEBUG() { return AI_DEBUG; } };
 })();

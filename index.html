@@ -403,10 +403,21 @@ async function runAINormalTurn() {
       if (chainTrajs.length === 0) break;
       let bestChain = chainTrajs[0];
       let bestScore = -Infinity;
+      const kickCandidates = [];
       for (const ct of chainTrajs) {
         const after = applyBallMove(state, ct);
         const s = window.AI.evaluate(after);
+        const dest = ct.cells?.length > 0 ? ct.cells[ct.cells.length - 1] : null;
+        kickCandidates.push({ ballTo: dest ? `(${dest.col},${dest.row})` : '?', score: Math.round(s) });
         if (s > bestScore) { bestScore = s; bestChain = ct; }
+      }
+      if (window.AI.DEBUG) {
+        try {
+          kickCandidates.sort((a, b) => b.score - a.score);
+          const kd = bestChain.cells?.length > 0 ? bestChain.cells[bestChain.cells.length - 1] : null;
+          console.log(`%c[AI KICK] ball at (${state.ball.col},${state.ball.row}) → chose (${kd?.col},${kd?.row})  score:${Math.round(bestScore)}`, 'color:orange;font-weight:bold');
+          console.table(kickCandidates);
+        } catch(e) {}
       }
       state = applyBallMove(state, bestChain);
       syncUIState();
