@@ -274,9 +274,8 @@
 
         if (isExpert) {
           // ─── 2-PLY: Simulate Human Response ───
-          // Average Yellow's best response over rolls 1–3 (expected value rather
-          // than pure worst-case), so the AI isn't paralysed by unlikely worst cases.
-          const SIM_ROLLS = [1, 2, 3];
+          // Average Yellow's best response over all 6 die faces (true expected value).
+          const SIM_ROLLS = [1, 2, 3, 4, 5, 6];
           let totalScore = 0;
 
           for (const simPips of SIM_ROLLS) {
