@@ -522,7 +522,7 @@ function applyKickoffRoll(state, yellowRoll, blueRoll) {
   }
   
   s.turn.coach = kickoffCoach;
-  s.turn.dieRoll = s.kickoff[kickoffCoach + 'Roll'];
+  s.turn.dieRoll = pips;
   s.turn.pipsLeft = pips;
   s.turn.phase = 'kick_ball';
   s.turn.isKickoff = true;
