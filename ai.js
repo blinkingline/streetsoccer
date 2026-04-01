@@ -153,11 +153,12 @@
     }
 
     // Threat: can yellow score from ball's current position with any roll?
-    // Uses the actual trajectory engine — much more accurate than distance heuristics.
+    // Uses the actual trajectory engine. Penalty is large enough to override
+    // most positional gains so the AI treats open scoring lanes as near-vetoes.
     for (let pips = 1; pips <= 6; pips++) {
       const trajs = getBallTrajectories(state, state.ball.col, state.ball.row, pips, 'yellow', false);
       if (trajs.some(t => t.endsAtGoal && t.goalTeam === 'yellow')) {
-        score -= (240 - pips * 25); // fewer pips needed = more urgent
+        score -= (600 - pips * 60); // 1-pip lane = -540, 6-pip lane = -240
         break;
       }
     }
@@ -289,10 +290,30 @@
           for (const hm of humanMoves) {
             const afterHuman = applyPlayerMove(simHumanWorld, hm.playerId, hm.targetCol, hm.targetRow);
             if (!afterHuman) continue;
-            
-            // If human reaches ball, they'll likely kick it away or score. 
-            // We'll evaluate the board after they move to the ball.
-            const ev = evaluate(afterHuman);
+
+            let ev;
+            if (afterHuman.turn.phase === 'kick_ball') {
+              // Yellow reached the ball — simulate their best kick (2.5-ply).
+              // Yellow picks whichever trajectory hurts Blue most.
+              const yellowTrajs = window.Game.getBallTrajectories(
+                afterHuman, afterHuman.ball.col, afterHuman.ball.row,
+                afterHuman.turn.kickPipsLeft, 'yellow', afterHuman.turn.curveUsed
+              );
+              if (yellowTrajs.length === 0) {
+                ev = evaluate(afterHuman);
+              } else {
+                let worstFromKick = Infinity;
+                for (const yt of yellowTrajs) {
+                  const afterKick = window.Game.applyBallMove(afterHuman, yt);
+                  const s = evaluate(afterKick);
+                  if (s < worstFromKick) worstFromKick = s;
+                }
+                ev = worstFromKick;
+              }
+            } else {
+              ev = evaluate(afterHuman);
+            }
+
             if (ev < worstCaseForAI) worstCaseForAI = ev;
           }
           
