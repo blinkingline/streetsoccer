@@ -24,6 +24,7 @@
       <select id="diff-select" style="padding: 5px 10px; font-size: 1rem; border-radius: 4px; background: #2a2a4e; color: #fff; border: 1px solid #4a4a7e;">
         <option value="easy">Easy</option>
         <option value="hard" selected>Difficult</option>
+        <option value="expert">Expert</option>
       </select>
     </div>
     <button class="btn btn-primary" id="btn-start">Kick Off!</button>
@@ -660,6 +661,7 @@ function showEndScreen() {
       <select id="diff-select" style="padding: 5px 10px; font-size: 1rem; border-radius: 4px; background: #2a2a4e; color: #fff; border: 1px solid #4a4a7e;">
         <option value="easy" ${state.difficulty === 'easy' ? 'selected' : ''}>Easy</option>
         <option value="hard" ${state.difficulty === 'hard' ? 'selected' : ''}>Difficult</option>
+        <option value="expert" ${state.difficulty === 'expert' ? 'selected' : ''}>Expert</option>
       </select>
     </div>
     <button class="btn btn-primary" id="btn-restart">Play Again</button>

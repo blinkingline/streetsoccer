@@ -107,7 +107,89 @@
     return score;
   }
 
+  function evaluateExpert(state) {
+    const { BOARD, isKeeperSpace, countOutfieldersInPenaltyArea, getBallTrajectories } = window.Game;
+
+    if (state.turn.phase === 'end') {
+      if (state.score.blue > state.score.yellow) return Infinity;
+      if (state.score.yellow > state.score.blue) return -Infinity;
+      return 0;
+    }
+
+    let score = 0;
+
+    // Score difference
+    score += (state.score.blue - state.score.yellow) * 1000;
+
+    // Touch count penalty
+    score -= state.turn.ballTouchCount * 15;
+
+    // Ball proximity to yellow goal (blue attacks left)
+    score -= state.ball.col * 15;
+
+    const bluePlayers = state.players.blue;
+    const yellowPlayers = state.players.yellow;
+
+    // Blue outfielder pressure on ball
+    for (const p of bluePlayers) {
+      if (p.isGoalie) continue;
+      const dist = Math.abs(p.col - state.ball.col) + Math.abs(p.row - state.ball.row);
+      if (dist <= 4) score += (5 - dist) * 5;
+    }
+
+    // Goalie must cover keeper spaces tightly
+    const blueGoalie = bluePlayers.find(p => p.isGoalie);
+    const distGoalieToGoal = Math.abs(blueGoalie.col - 9) + Math.abs(blueGoalie.row - 2.5);
+    score -= distGoalieToGoal * 10;
+
+    // Yellow threat assessment
+    for (const yp of yellowPlayers) {
+      const d = Math.abs(yp.col - state.ball.col) + Math.abs(yp.row - state.ball.row);
+      if (d === 0) score -= 250;
+      else if (d === 1) score -= 80;
+      else if (d === 2) score -= 30;
+      else if (d <= 4) score -= 10;
+    }
+
+    // Threat: can yellow actually score from ball's current position with any roll?
+    // Use trajectory engine to detect real scoring lanes.
+    let yellowScoringLane = false;
+    for (let pips = 1; pips <= 6; pips++) {
+      const trajs = getBallTrajectories(state, state.ball.col, state.ball.row, pips, 'yellow', false);
+      if (trajs.some(t => t.endsAtGoal && t.goalTeam === 'yellow')) {
+        // More pips required = less urgent, but still penalise heavily
+        score -= (240 - pips * 25);
+        yellowScoringLane = true;
+        break;
+      }
+    }
+
+    // Opportunity: can blue score from ball's current position with any roll?
+    for (let pips = 1; pips <= 6; pips++) {
+      const trajs = getBallTrajectories(state, state.ball.col, state.ball.row, pips, 'blue', false);
+      if (trajs.some(t => t.endsAtGoal && t.goalTeam === 'blue')) {
+        score += (180 - pips * 20);
+        break;
+      }
+    }
+
+    // Reward blocking lanes near blue goal
+    for (const bp of bluePlayers) {
+      if (!bp.isGoalie && bp.col >= 5 && bp.col <= 8 && bp.row >= 1 && bp.row <= 4) {
+        score += 18;
+      }
+    }
+
+    // Ball in yellow's half
+    if (state.ball.col <= 4) score += 35;
+
+    return score;
+  }
+
   function evaluate(state) {
+    if (state.difficulty === 'expert') {
+      return evaluateExpert(state);
+    }
     if (state.difficulty === 'hard') {
       return evaluateDifficult(state);
     }
