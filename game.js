@@ -263,6 +263,8 @@ function getBallTrajectories(state, fromCol, fromRow, pipsForBall, ownTeam, curv
     // The CURRENT cell (col, row) is the last space before the ball exits —
     // it must be a keeper space for the goal to count.
     if (nc < BOARD.colMin) {
+      // Cannot score directly from kickoff
+      if (state.turn.isKickoff) return;
       // Crossed left boundary — blue scores if last cell was yellow's keeper space
       const isKeeper = BOARD.yellowKeeperSpaces.some(s => s.col === col && s.row === row);
       if (isKeeper) {
@@ -271,6 +273,8 @@ function getBallTrajectories(state, fromCol, fromRow, pipsForBall, ownTeam, curv
       return;
     }
     if (nc > BOARD.colMax) {
+      // Cannot score directly from kickoff
+      if (state.turn.isKickoff) return;
       // Crossed right boundary — yellow scores if last cell was blue's keeper space
       const isKeeper = BOARD.blueKeeperSpaces.some(s => s.col === col && s.row === row);
       if (isKeeper) {
@@ -711,11 +715,21 @@ function applyPostGoalKickIn(state, keeperCol, keeperRow) {
   // "defeated" = the one who conceded. That team's goalie brings ball in.
   const goalie = s.players[concedingTeam].find(p => p.isGoalie);
 
-  // Validate keeper space belongs to conceding team and is not occupied by the opponent
+  // Validate keeper space belongs to conceding team
   const validSpaces = concedingTeam === 'yellow' ? BOARD.yellowKeeperSpaces : BOARD.blueKeeperSpaces;
   if (!validSpaces.some(sp => sp.col === keeperCol && sp.row === keeperRow)) return null;
+  // If an opponent is blocking the keeper space, nudge them to the nearest free cell
   const occ = playerAt(s, keeperCol, keeperRow);
-  if (occ && !occ.id.startsWith(concedingTeam[0])) return null; // blocked by opponent player
+  if (occ && occ.id !== goalie.id) {
+    const dirs = [[0,1],[0,-1],[1,0],[-1,0],[1,1],[1,-1],[-1,1],[-1,-1]];
+    const moved = dirs.some(([dc, dr]) => {
+      const nc = keeperCol + dc, nr = keeperRow + dr;
+      if (!isOnBoard(nc, nr) || playerAt(s, nc, nr)) return false;
+      occ.col = nc; occ.row = nr;
+      return true;
+    });
+    if (!moved) return null; // completely boxed in — shouldn't happen
+  }
 
   goalie.col = keeperCol;
   goalie.row = keeperRow;
