@@ -48,7 +48,6 @@ function createInitialState(difficulty = 'easy') {
       kickDir: null,
       kickPipsLeft: 0,
       isKickoff: false,
-      chainedFrom: null,  // position the ball just came from via chain (blocks passing straight back)
     },
     setup: {
       yellowRoll: null,
@@ -154,19 +153,20 @@ function getReachableCells(state, playerId, pipsAvailable) {
       const existing = visited.get(key);
       if (existing && existing.pipsUsed <= newPipsUsed) continue;
 
-      // Anti-kill-joy: only a goalie may END on any keeper space.
-      // Outfield players may pass through own keeper spaces but cannot stop on any.
-      const isAnyKeeperSpace = isKeeperSpace(nc, nr, 'yellow') || isKeeperSpace(nc, nr, 'blue');
+      // Anti-kill-joy: only goalie may END in keeper spaces of own team
+      // (we allow passing through, but flag ending there)
+      const isOwnKeeperSpace = isKeeperSpace(nc, nr, team);
       const isGoalie = player.isGoalie;
-      const canStop = !(isAnyKeeperSpace && !isGoalie);
+      if (isOwnKeeperSpace && !isGoalie) {
+        // Can pass through but cannot stop here (unless ball is there)
+        // We still allow reaching ball there; handled at kick phase
+      }
 
       const newPath = [...path, {col: nc, row: nr}];
       visited.set(key, {pipsUsed: newPipsUsed, path: newPath});
 
       if (nc === ballPos.col && nr === ballPos.row) {
-        // Player stops at ball; remaining pips go to the kick.
-        // Non-goalies may stop on a keeper space if the ball is there — they are
-        // displaced off it automatically after playing the ball (see applyBallMove).
+        // Player stops at ball; remaining pips go to the kick
         const pipsLeftAfterReach = pipsAvailable - newPipsUsed;
         result.set(key, {pipsUsed: newPipsUsed, pipsLeft: pipsLeftAfterReach, path: newPath, reachesBall: true});
         // Don't continue BFS past the ball
@@ -175,6 +175,8 @@ function getReachableCells(state, playerId, pipsAvailable) {
 
       // Non-ball cell: player must use ALL pips (rules require full movement unless hitting ball).
       // Only add to result when exactly pipsAvailable pips are spent.
+      // Passing through own keeper space is allowed; stopping there is only for goalie.
+      const canStop = !(isOwnKeeperSpace && !isGoalie);
 
       if (canStop && newPipsUsed === pipsAvailable) {
         result.set(key, {pipsUsed: newPipsUsed, pipsLeft: 0, path: newPath, reachesBall: false});
@@ -290,10 +292,8 @@ function getBallTrajectories(state, fromCol, fromRow, pipsForBall, ownTeam, curv
     // Check own player (chain)
     const chainPlayer = ownPlayers.find(p => p.col === nc && p.row === nr);
     if (chainPlayer) {
-      // Don't allow passing straight back to where the ball just came from (prevents A↔B loops)
-      const chainedFrom = state.turn.chainedFrom;
-      if (chainedFrom && chainPlayer.col === chainedFrom.col && chainPlayer.row === chainedFrom.row) return;
       // Ball passes through/to own player — this segment ends; a new kick starts
+      // Record this as a valid "chain" endpoint
       trajectories.push({
         cells: [...cells, {col:nc, row:nr}],
         endsAtGoal: false,
@@ -426,14 +426,10 @@ function isValidPlacement(state, team, col, row) {
   
   const keeperSpaces = isYellow ? BOARD.yellowKeeperSpaces : BOARD.blueKeeperSpaces;
   const isC1 = keeperSpaces.some(s => s.col === col && s.row === row);
-
-  // Cannot place any player at the opponent's keeper spaces
-  const oppKeeperSpaces = isYellow ? BOARD.blueKeeperSpaces : BOARD.yellowKeeperSpaces;
-  if (oppKeeperSpaces.some(s => s.col === col && s.row === row)) return false;
-
+  
   const ownCenter = isYellow ? [{col:4,row:2}, {col:4,row:3}] : [{col:5,row:2}, {col:5,row:3}];
   const isC2 = ownCenter.some(s => s.col === col && s.row === row);
-
+  
   const oppCenter = isYellow ? [{col:5,row:2}, {col:5,row:3}] : [{col:4,row:2}, {col:4,row:3}];
   if (oppCenter.some(s => s.col === col && s.row === row)) return false; // Rule: no opponent center
   
@@ -526,8 +522,7 @@ function applyKickoffRoll(state, yellowRoll, blueRoll) {
   s.turn.kickOrigin = {...s.ball};
   s.turn.curveUsed = false;
   s.turn.ballTouchCount = 0;
-  s.turn.chainedFrom = null;
-
+  
   return s;
 }
 
@@ -555,7 +550,6 @@ function applyPlayerMove(state, playerId, targetCol, targetRow) {
     s.turn.kickOrigin = {col: targetCol, row: targetRow};
     s.turn.curveUsed = false;
     s.turn.ballTouchCount = 0;
-    s.turn.chainedFrom = null;
   } else {
     s.turn.pipsLeft = move.pipsLeft;
     if (s.turn.pipsLeft === 0) {
@@ -564,35 +558,6 @@ function applyPlayerMove(state, playerId, targetCol, targetRow) {
   }
 
   return s;
-}
-
-// If a non-goalie kicks from a keeper space, displace them off it:
-// 1. One space toward the opposite goal (horizontal)
-// 2. (fallback) One space toward nearest sideline (vertical)
-// 3. (fallback) Two spaces toward the other sideline (vertical)
-function displaceFromKeeperSpace(s, player) {
-  const onYellowKeeper = BOARD.yellowKeeperSpaces.some(sp => sp.col === player.col && sp.row === player.row);
-  // Direction toward opposite goal: yellow keeper spaces (col 0) → right; blue (col 9) → left
-  const dc1 = onYellowKeeper ? 1 : -1;
-  // Nearest sideline: row 2 is closer to row 0 (dr=-1); row 3 is closer to row 5 (dr=+1)
-  const dr2 = player.row === 2 ? -1 : 1;
-  // Other sideline, 2 spaces: row 2 → dr=+2; row 3 → dr=-2
-  const dr3 = player.row === 2 ? 2 : -2;
-
-  const candidates = [
-    {col: player.col + dc1, row: player.row},
-    {col: player.col,       row: player.row + dr2},
-    {col: player.col,       row: player.row + dr3},
-  ];
-
-  for (const {col, row} of candidates) {
-    if (!isOnBoard(col, row)) continue;
-    if (playerAt(s, col, row)) continue;
-    player.col = col;
-    player.row = row;
-    return;
-  }
-  // All options blocked — leave in place (extremely rare edge case)
 }
 
 function applyBallMove(state, trajectory) {
@@ -607,14 +572,6 @@ function applyBallMove(state, trajectory) {
     // Ball ends at the cell just before the goal line (since the last cell is inside the goal)
     const lastCell = trajectory.cells.length >= 2 ? trajectory.cells[trajectory.cells.length - 2] : s.turn.kickOrigin;
     s.ball = {col: lastCell.col, row: lastCell.row};
-    // Displace non-goalie who kicked from a keeper space (even on a goal)
-    const kickerPos = s.turn.kickOrigin;
-    const kicker = getAllPlayers(s).find(p => p.col === kickerPos.col && p.row === kickerPos.row);
-    if (kicker && !kicker.isGoalie) {
-      const onKeeper = isKeeperSpace(kickerPos.col, kickerPos.row, 'yellow') ||
-                       isKeeperSpace(kickerPos.col, kickerPos.row, 'blue');
-      if (onKeeper) displaceFromKeeperSpace(s, kicker);
-    }
     // In overtime, scoring ends the game immediately (sudden death)
     if (s.overtime) {
       s.turn.phase = 'end';
@@ -627,27 +584,16 @@ function applyBallMove(state, trajectory) {
   const lastCell = trajectory.cells.length > 0 ? trajectory.cells[trajectory.cells.length - 1] : s.turn.kickOrigin;
   s.ball = {col: lastCell.col, row: lastCell.row};
 
-  // Displace any non-goalie who kicked from a keeper space
-  const kickerPos = s.turn.kickOrigin;
-  const kicker = getAllPlayers(s).find(p => p.col === kickerPos.col && p.row === kickerPos.row);
-  if (kicker && !kicker.isGoalie) {
-    const onKeeper = isKeeperSpace(kickerPos.col, kickerPos.row, 'yellow') ||
-                     isKeeperSpace(kickerPos.col, kickerPos.row, 'blue');
-    if (onKeeper) displaceFromKeeperSpace(s, kicker);
-  }
-
   if (trajectory.chainPlayer) {
     // Ball reached an own player — continue kick from here
     const chainPips = trajectory.pipsLeftForChain;
     s.turn.kickPipsLeft = chainPips + 1;
     s.turn.ballTouchCount++;
     s.turn.curveUsed = false;  // reset curve for next segment
-    s.turn.chainedFrom = {...s.turn.kickOrigin};  // record where we came from so we can't pass straight back
     s.turn.kickOrigin = {col: lastCell.col, row: lastCell.row};
     s.turn.phase = 'kick_ball';
   } else {
     // Ball stops here, turn ends
-    s.turn.chainedFrom = null;
     s.turn.phase = 'end_turn';
   }
 
@@ -711,11 +657,9 @@ function applyPostGoalKickIn(state, keeperCol, keeperRow) {
   // "defeated" = the one who conceded. That team's goalie brings ball in.
   const goalie = s.players[concedingTeam].find(p => p.isGoalie);
 
-  // Validate keeper space belongs to conceding team and is not occupied by the opponent
+  // Validate keeper space belongs to conceding team
   const validSpaces = concedingTeam === 'yellow' ? BOARD.yellowKeeperSpaces : BOARD.blueKeeperSpaces;
   if (!validSpaces.some(sp => sp.col === keeperCol && sp.row === keeperRow)) return null;
-  const occ = playerAt(s, keeperCol, keeperRow);
-  if (occ && !occ.id.startsWith(concedingTeam[0])) return null; // blocked by opponent player
 
   goalie.col = keeperCol;
   goalie.row = keeperRow;
@@ -732,7 +676,6 @@ function applyPostGoalKickIn(state, keeperCol, keeperRow) {
   s.turn.kickOrigin = {col: keeperCol, row: keeperRow};
   s.turn.curveUsed = false;
   s.turn.ballTouchCount = 0;
-  s.turn.chainedFrom = null;
   s.turn.phase = 'kick_ball';
   s.turn.isKickoff = false;
   return s;
