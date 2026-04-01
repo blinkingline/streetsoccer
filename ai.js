@@ -179,6 +179,15 @@
       }
     }
 
+    // Bonus: ball is adjacent to (dist=1) or on (dist=0) a blue outfielder —
+    // rewards passes that put a teammate in possession range next turn.
+    for (const bp of bluePlayers) {
+      if (bp.isGoalie) continue;
+      const d = Math.abs(bp.col - state.ball.col) + Math.abs(bp.row - state.ball.row);
+      if (d === 0) score += 60;       // ball is with a blue player
+      else if (d === 1) score += 35;  // ball is one step from a blue player
+    }
+
     return score;
   }
 
