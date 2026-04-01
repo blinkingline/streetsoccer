@@ -187,6 +187,15 @@ function getReachableCells(state, playerId, pipsAvailable) {
     }
   }
 
+  // Anti-killjoy: remove any destination that would enclose the ball or cut off
+  // the opponent's path to it.
+  for (const [key] of [...result]) {
+    const [nc, nr] = key.split(',').map(Number);
+    if (wouldViolateAntiKilljoy(state, team, playerId, nc, nr)) {
+      result.delete(key);
+    }
+  }
+
   return result;
 }
 
@@ -334,27 +343,37 @@ function getBallTrajectories(state, fromCol, fromRow, pipsForBall, ownTeam, curv
 
 // ─── Anti-kill-joy: Enclosure Check ──────────────────────────────────────────
 
-// Simplified enclosure check: flood-fill from ball position, count how many
-// borderlines are part of the boundary. Returns true if enclosure rule would be violated.
-function wouldEnclose(state, movingTeam) {
-  const ballCol = state.ball.col;
-  const ballRow = state.ball.row;
-  const allPlayers = getAllPlayers(state);
+// Returns true if moving `movedPlayerId` to (newCol, newRow) would violate either
+// anti-killjoy rule:
+//   1. The ball must be accessible from >= 3 of the field's borderlines (no enclosure).
+//   2. The opponent must still have at least one player with a path to the ball.
+//
+// Flood-fills from the ball through cells not occupied by the moving team (at their
+// post-move positions). If the moving player ends up ON the ball they are excluded
+// from the blocked set (they are WITH the ball, not forming a wall around it).
+function wouldViolateAntiKilljoy(state, movingTeam, movedPlayerId, newCol, newRow) {
+  const opponentTeam = movingTeam === 'yellow' ? 'blue' : 'yellow';
+  const opponentPlayers = state.players[opponentTeam];
+  const ballPos = state.ball;
+  const atBall = newCol === ballPos.col && newRow === ballPos.row;
 
-  // Flood-fill from ball, blocked by own team's players
-  const ownPlayers = state.players[movingTeam];
-  const blocked = new Set(ownPlayers.map(p => `${p.col},${p.row}`));
+  // Build blocked set: own-team at post-move positions, minus the mover if they're at ball
+  const blocked = new Set();
+  for (const p of state.players[movingTeam]) {
+    const pc = p.id === movedPlayerId ? newCol : p.col;
+    const pr = p.id === movedPlayerId ? newRow : p.row;
+    if (atBall && p.id === movedPlayerId) continue; // at ball — not a wall
+    blocked.add(`${pc},${pr}`);
+  }
+
+  // Flood-fill from ball
   const visited = new Set();
-  const queue = [{col: ballCol, row: ballRow}];
-  visited.add(`${ballCol},${ballRow}`);
-
-  let borderlinesTouched = 0;
+  const queue = [{col: ballPos.col, row: ballPos.row}];
+  visited.add(`${ballPos.col},${ballPos.row}`);
   const borders = new Set();
 
   while (queue.length > 0) {
     const {col, row} = queue.shift();
-
-    // Check borders
     if (col === BOARD.colMin) borders.add('left');
     if (col === BOARD.colMax) borders.add('right');
     if (row === BOARD.outsideRowMin) borders.add('top');
@@ -372,7 +391,22 @@ function wouldEnclose(state, movingTeam) {
     }
   }
 
-  return borders.size < 3;
+  // Rule 1: ball reachable from >= 3 borders
+  if (borders.size < 3) return true;
+
+  // Rule 2: opponent has at least one player with a path to the ball
+  if (!opponentPlayers.some(p => visited.has(`${p.col},${p.row}`))) return true;
+
+  return false;
+}
+
+// Kept for backward compatibility
+function wouldEnclose(state, movingTeam) {
+  // Check against current positions (no player move pending)
+  const anyId = state.players[movingTeam][0]?.id;
+  if (!anyId) return false;
+  const p = state.players[movingTeam][0];
+  return wouldViolateAntiKilljoy(state, movingTeam, '__none__', -99, -99);
 }
 
 // ─── Penalty Area Enforcement ─────────────────────────────────────────────────
@@ -782,6 +816,7 @@ window.Game = {
   getBallTrajectories,
   is45DegreeTurn,
   wouldEnclose,
+  wouldViolateAntiKilljoy,
   countOutfieldersInPenaltyArea,
   applyPlayerMove,
   applyBallMove,
