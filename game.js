@@ -288,9 +288,6 @@ function getBallTrajectories(state, fromCol, fromRow, pipsForBall, ownTeam, curv
     // Check own player (chain)
     const chainPlayer = ownPlayers.find(p => p.col === nc && p.row === nr);
     if (chainPlayer) {
-      // Only allow chain if pips will actually decrease (prevents adjacent passing loops).
-      // A chain at distance 1 gives kickPipsLeft = pipsForBall (no progress); skip it.
-      if (pipsLeft >= pipsForBall) return;
       // Ball passes through/to own player — this segment ends; a new kick starts
       trajectories.push({
         cells: [...cells, {col:nc, row:nr}],
