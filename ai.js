@@ -381,11 +381,14 @@
           currentScore = evaluate(res.state);
         }
 
-        // Penalise immediately reversing last turn's player move (prevents oscillation)
-        const prev = state.prevBlueMove;
-        if (prev && pm.playerId === prev.playerId &&
-            pm.targetCol === prev.fromCol && pm.targetRow === prev.fromRow) {
-          currentScore -= 150;
+        // Penalise returning a player to any position it vacated in the last 6 blue turns
+        const recentMoves = state.recentBlueMoves || [];
+        for (const prev of recentMoves) {
+          if (prev.playerId === pm.playerId &&
+              pm.targetCol === prev.fromCol && pm.targetRow === prev.fromRow) {
+            currentScore -= 150;
+            break;
+          }
         }
 
         // Special case: Always take a goal if it's for Blue

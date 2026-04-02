@@ -718,13 +718,14 @@ function endTurn(state) {
   const s = deepClone(state);
   const prevCoach = s.turn.coach;
 
-  // Save blue's last player move so the AI can avoid immediately reversing it
+  // Rolling history of blue player moves for AI oscillation prevention (last 6 turns)
   if (prevCoach === 'blue' && s.turn.movingPlayerId && s.turn.playerStartPos) {
-    s.prevBlueMove = {
+    const entry = {
       playerId: s.turn.movingPlayerId,
       fromCol: s.turn.playerStartPos.col,
       fromRow: s.turn.playerStartPos.row,
     };
+    s.recentBlueMoves = [...(s.recentBlueMoves || []).slice(-5), entry];
   }
   const nextCoach = prevCoach === 'yellow' ? 'blue' : 'yellow';
 
