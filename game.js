@@ -153,7 +153,7 @@ function getReachableCells(state, playerId, pipsAvailable, skipAntiKilljoy = fal
       const existing = visited.get(key);
       if (existing && existing.pipsUsed <= newPipsUsed) continue;
 
-      // Anti-kill-joy: only a goalie may END on any keeper space.
+      // Anti-kill-joy: only a goalie may END on any keeper space (when ball is not there).
       // Outfield players may pass through own keeper spaces but cannot stop on any.
       const isAnyKeeperSpace = isKeeperSpace(nc, nr, 'yellow') || isKeeperSpace(nc, nr, 'blue');
       const isGoalie = player.isGoalie;
@@ -161,12 +161,14 @@ function getReachableCells(state, playerId, pipsAvailable, skipAntiKilljoy = fal
 
       // Max 1 outfielder in own penalty area: block if destination is own penalty area
       // and another outfielder from this team is already there.
-      if (canStop && !isGoalie && isInPenaltyArea(nc, nr, team)) {
+      let penaltyAreaBlocked = false;
+      if (!isGoalie && isInPenaltyArea(nc, nr, team)) {
         const othersInPenalty = state.players[team].filter(p =>
           p.id !== playerId && !p.isGoalie && isInPenaltyArea(p.col, p.row, team)
         ).length;
-        if (othersInPenalty >= 1) canStop = false;
+        if (othersInPenalty >= 1) penaltyAreaBlocked = true;
       }
+      if (penaltyAreaBlocked) canStop = false;
 
       const newPath = [...path, {col: nc, row: nr}];
       visited.set(key, {pipsUsed: newPipsUsed, path: newPath});
@@ -175,9 +177,9 @@ function getReachableCells(state, playerId, pipsAvailable, skipAntiKilljoy = fal
         // Player stops at ball; remaining pips go to the kick.
         // Non-goalies may stop on a keeper space if the ball is there — they are
         // displaced off it automatically after playing the ball (see applyBallMove).
-        // Penalty area limit still applies: if canStop is false (another outfielder
-        // already in own penalty area), this player cannot reach the ball there either.
-        if (canStop) {
+        // Only the penalty area limit blocks reaching the ball here; the keeper space
+        // restriction does not apply when the ball is on that space.
+        if (!penaltyAreaBlocked) {
           const pipsLeftAfterReach = pipsAvailable - newPipsUsed;
           result.set(key, {pipsUsed: newPipsUsed, pipsLeft: pipsLeftAfterReach, path: newPath, reachesBall: true});
         }

@@ -2,11 +2,16 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>StreetSoccer</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+
+<div id="rotate-hint">
+  <div class="rotate-icon">&#x1F4F1;</div>
+  <p>Rotate your device to landscape for the best experience</p>
+</div>
 
 <div id="game-container">
   <canvas id="game-canvas"></canvas>
@@ -36,7 +41,7 @@
 </div>
 
 <div id="legend">
-  Click player &rarr; destination &nbsp;|&nbsp; Reach ball &rarr; click to kick &nbsp;|&nbsp; Roll Die button starts your turn
+  Tap player &rarr; destination &nbsp;|&nbsp; Reach ball &rarr; drag to preview, tap to kick &nbsp;|&nbsp; Tap Roll Die to start your turn
 </div>
 
 <script src="game.js"></script>
@@ -44,6 +49,8 @@
 <script src="ai.js"></script>
 <script>
 // ─── Globals ──────────────────────────────────────────────────────────────────
+
+const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
 
 const canvas  = document.getElementById('game-canvas');
 const ctx     = canvas.getContext('2d');
@@ -79,7 +86,8 @@ function freshUIState() {
 
 function resize() {
   const aspect = 1.55;
-  const vw = window.innerWidth, vh = window.innerHeight;
+  const vw = window.innerWidth;
+  const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
   let w, h;
   if (vw / vh > aspect) { h = Math.min(vh * 0.97, 660); w = h * aspect; }
   else                   { w = Math.min(vw * 0.97, 960); h = w / aspect; }
@@ -89,6 +97,7 @@ function resize() {
   if (state) render();
 }
 window.addEventListener('resize', resize);
+if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
 resize();
 
 // ─── Render ───────────────────────────────────────────────────────────────────
@@ -196,7 +205,7 @@ function syncUIState() {
     case 'kick_ball':
       if (scorer === 'yellow') {
         uiState.selectedPlayerId = state.turn.movingPlayerId;
-        uiState.message = `Kick! ${state.turn.kickPipsLeft} space${state.turn.kickPipsLeft !== 1 ? 's' : ''} \u2014 hover to preview, click to kick`;
+        uiState.message = `Kick! ${state.turn.kickPipsLeft} space${state.turn.kickPipsLeft !== 1 ? 's' : ''} \u2014 ${isTouchDevice ? 'drag to preview, tap to kick' : 'hover to preview, click to kick'}`;
       } else {
         uiState.message = 'Blue (AI) is kicking\u2026';
       }
@@ -536,6 +545,21 @@ async function runAIKickoff() {
 canvas.addEventListener('click', onCanvasClick);
 canvas.addEventListener('mousemove', onCanvasHover);
 
+// Touch support — preventDefault stops scroll/zoom and suppresses the synthetic click
+canvas.addEventListener('touchstart', function(e) {
+  e.preventDefault();
+}, { passive: false });
+canvas.addEventListener('touchmove', function(e) {
+  e.preventDefault();
+  const t = e.changedTouches[0];
+  onCanvasHover({ clientX: t.clientX, clientY: t.clientY });
+}, { passive: false });
+canvas.addEventListener('touchend', function(e) {
+  e.preventDefault();
+  const t = e.changedTouches[0];
+  onCanvasClick({ clientX: t.clientX, clientY: t.clientY });
+}, { passive: false });
+
 function onCanvasClick(e) {
   if (!state || aiRunning) return;
   const { phase, coach: scorer } = state.turn;
@@ -762,6 +786,12 @@ function startNewGame() {
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
 btnStart.addEventListener('click', startNewGame);
+
+// Set legend text based on input method
+if (!isTouchDevice) {
+  document.getElementById('legend').innerHTML =
+    'Click player &rarr; destination &nbsp;|&nbsp; Reach ball &rarr; hover &amp; click to kick &nbsp;|&nbsp; Roll Die button starts your turn';
+}
 </script>
 </body>
 </html>
