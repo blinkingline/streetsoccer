@@ -175,8 +175,12 @@ function getReachableCells(state, playerId, pipsAvailable, skipAntiKilljoy = fal
         // Player stops at ball; remaining pips go to the kick.
         // Non-goalies may stop on a keeper space if the ball is there — they are
         // displaced off it automatically after playing the ball (see applyBallMove).
-        const pipsLeftAfterReach = pipsAvailable - newPipsUsed;
-        result.set(key, {pipsUsed: newPipsUsed, pipsLeft: pipsLeftAfterReach, path: newPath, reachesBall: true});
+        // Penalty area limit still applies: if canStop is false (another outfielder
+        // already in own penalty area), this player cannot reach the ball there either.
+        if (canStop) {
+          const pipsLeftAfterReach = pipsAvailable - newPipsUsed;
+          result.set(key, {pipsUsed: newPipsUsed, pipsLeft: pipsLeftAfterReach, path: newPath, reachesBall: true});
+        }
         // Don't continue BFS past the ball
         continue;
       }
