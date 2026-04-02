@@ -381,6 +381,13 @@
           currentScore = evaluate(res.state);
         }
 
+        // Penalise immediately reversing last turn's player move (prevents oscillation)
+        const prev = state.prevBlueMove;
+        if (prev && pm.playerId === prev.playerId &&
+            pm.targetCol === prev.fromCol && pm.targetRow === prev.fromRow) {
+          currentScore -= 150;
+        }
+
         // Special case: Always take a goal if it's for Blue
         if (res.traj && res.traj.endsAtGoal && res.traj.goalTeam === 'blue') {
           return { playerMove: pm, trajectory: res.traj };

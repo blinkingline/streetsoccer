@@ -717,6 +717,15 @@ function applyBallMove(state, trajectory) {
 function endTurn(state) {
   const s = deepClone(state);
   const prevCoach = s.turn.coach;
+
+  // Save blue's last player move so the AI can avoid immediately reversing it
+  if (prevCoach === 'blue' && s.turn.movingPlayerId && s.turn.playerStartPos) {
+    s.prevBlueMove = {
+      playerId: s.turn.movingPlayerId,
+      fromCol: s.turn.playerStartPos.col,
+      fromRow: s.turn.playerStartPos.row,
+    };
+  }
   const nextCoach = prevCoach === 'yellow' ? 'blue' : 'yellow';
 
   // Advance minute counter after each coach's turn. Minute is displayed as 1-25.
