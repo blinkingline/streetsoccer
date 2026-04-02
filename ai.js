@@ -294,13 +294,19 @@
           if (afterBall.turn.phase === 'kick_ball') {
              const chainTrajs = enumerateBallMoves(afterBall);
              const colBeforeChain = afterBall.ball.col;
+             // The player now holding the ball is the chain kicker; track their id
+             // so we can penalise passing straight back to the original kicker.
+             const { playerAt: pat } = window.Game;
+             const chainKicker = pat(afterBall, afterBall.ball.col, afterBall.ball.row);
+             const prevKickerId = pm.playerId; // player who made the original move
              let bestChainScore = -Infinity;
              let bestChainState = afterBall;
              for (const ct of chainTrajs) {
                const s = applyBallMove(afterBall, ct);
-               // Bonus for advancing forward, penalty for kicking backward
                const forwardBonus = Math.max(0, colBeforeChain - s.ball.col) * 40;
-               const ev = evaluate(s) + forwardBonus;
+               // Heavy penalty for bouncing straight back to who just kicked
+               const backPassPenalty = ct.chainPlayer === prevKickerId ? -250 : 0;
+               const ev = evaluate(s) + forwardBonus + backPassPenalty;
                if (ev > bestChainScore) { bestChainScore = ev; bestChainState = s; }
              }
              afterBall = bestChainState;

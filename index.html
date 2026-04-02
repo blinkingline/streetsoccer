@@ -408,6 +408,7 @@ async function runAINormalTurn() {
 
     // Handle chain kicks (cap at 4 to prevent infinite loops)
     let chainCount = 0;
+    let prevChainKickerId = null; // id of player who just kicked — penalise back-passing to them
     while (state.turn.phase === 'kick_ball') {
       let chainTrajs = getBallTrajectories(
         state, state.ball.col, state.ball.row,
@@ -429,6 +430,8 @@ async function runAINormalTurn() {
         seenDests.add(k);
         return true;
       });
+      // Track who is currently holding the ball (about to kick)
+      const currentKicker = playerAt(state, state.ball.col, state.ball.row);
       const ballColBefore = state.ball.col;
       let bestChain = chainTrajs[0];
       let bestScore = -Infinity;
@@ -438,10 +441,13 @@ async function runAINormalTurn() {
         let s = window.AI.evaluate(after);
         // Bonus for advancing the ball forward (penalise backward chain kicks)
         s += Math.max(0, ballColBefore - after.ball.col) * 40;
+        // Heavy penalty for passing straight back to whoever just kicked
+        if (prevChainKickerId && ct.chainPlayer === prevChainKickerId) s -= 250;
         const dest = ct.cells?.length > 0 ? ct.cells[ct.cells.length - 1] : null;
         kickCandidates.push({ ballTo: dest ? `(${dest.col},${dest.row})` : '?', score: Math.round(s) });
         if (s > bestScore) { bestScore = s; bestChain = ct; }
       }
+      prevChainKickerId = currentKicker?.id ?? null;
       if (window.AI.DEBUG) {
         try {
           kickCandidates.sort((a, b) => b.score - a.score);
