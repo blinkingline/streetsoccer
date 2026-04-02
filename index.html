@@ -272,14 +272,26 @@ async function maybeRunAI() {
   }
 }
 
+// Pick a formation once per game and reuse it across all placement steps
+let _aiFormationIndex = -1;
+const AI_FORMATIONS = [
+  // Defensive: pack the back
+  [{col:9,row:3},{col:9,row:2},{col:5,row:2},{col:5,row:3},{col:7,row:1},{col:8,row:3},{col:3,row:3},{col:2,row:2},{col:1,row:1},{col:4,row:1}],
+  // Balanced: spread across midfield
+  [{col:9,row:2},{col:9,row:3},{col:6,row:1},{col:6,row:4},{col:5,row:2},{col:5,row:3},{col:3,row:2},{col:3,row:4},{col:1,row:3},{col:4,row:0}],
+  // Aggressive: push forward
+  [{col:9,row:3},{col:9,row:2},{col:5,row:3},{col:4,row:2},{col:3,row:1},{col:3,row:4},{col:2,row:0},{col:2,row:5},{col:1,row:2},{col:6,row:2}],
+  // Wide: cover the flanks
+  [{col:9,row:2},{col:9,row:3},{col:6,row:0},{col:6,row:5},{col:5,row:2},{col:5,row:3},{col:3,row:0},{col:3,row:5},{col:1,row:3},{col:4,row:3}],
+];
+
 async function runAISetupPlace() {
   await sleep(600);
-  const preferred = [
-    {col:9, row:3}, {col:9, row:2}, 
-    {col:5, row:2}, {col:5, row:3}, 
-    {col:7, row:1}, {col:7, row:4}, {col:8, row:2}, {col:8, row:3},
-    {col:3, row:3}, {col:2, row:2}, {col:1, row:1}, {col:4, row:1}
-  ];
+  // Lock in a formation for this game on the first placement call
+  if (_aiFormationIndex < 0) {
+    _aiFormationIndex = Math.floor(Math.random() * AI_FORMATIONS.length);
+  }
+  const preferred = AI_FORMATIONS[_aiFormationIndex];
   
   let chosen = null;
   for (const pos of preferred) {
@@ -471,10 +483,19 @@ async function runAIKickoff() {
     state, state.ball.col, state.ball.row,
     state.turn.kickPipsLeft, 'blue', state.turn.curveUsed
   );
-  // Don't score on kickoff
-  const safeTraj = trajs.find(t => !t.endsAtGoal) || trajs[0];
-  if (safeTraj) {
-    state = applyBallMove(state, safeTraj);
+  // Pick the non-goal trajectory that scores best (don't just take the first one —
+  // DIRECTIONS starts rightward which would kick toward blue's own goal)
+  const nonGoal = trajs.filter(t => !t.endsAtGoal);
+  const candidates = nonGoal.length > 0 ? nonGoal : trajs;
+  let bestTraj = candidates[0];
+  let bestScore = -Infinity;
+  for (const t of candidates) {
+    const after = applyBallMove(state, t);
+    const s = window.AI.evaluate(after);
+    if (s > bestScore) { bestScore = s; bestTraj = t; }
+  }
+  if (bestTraj) {
+    state = applyBallMove(state, bestTraj);
     syncUIState();
     render();
     await sleep(300);
@@ -707,9 +728,10 @@ function showEndScreen() {
 function startNewGame() {
   const diffSelect = document.getElementById('diff-select');
   const difficulty = diffSelect ? diffSelect.value : 'hard';
-  
+
   overlay.classList.add('hidden');
   aiRunning = false;
+  _aiFormationIndex = -1;  // pick a fresh formation each game
   uiState = freshUIState();
   state = startGame(difficulty);
   syncUIState();

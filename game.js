@@ -633,9 +633,17 @@ function displaceFromKeeperSpace(s, player) {
     {col: player.col,       row: player.row + dr3},
   ];
 
+  const playerTeam = player.id.startsWith('y') ? 'yellow' : 'blue';
   for (const {col, row} of candidates) {
     if (!isOnBoard(col, row)) continue;
     if (playerAt(s, col, row)) continue;
+    // Don't displace into own penalty area if another outfielder is already there
+    if (!player.isGoalie && isInPenaltyArea(col, row, playerTeam)) {
+      const othersInPenalty = s.players[playerTeam].filter(
+        p => p.id !== player.id && !p.isGoalie && isInPenaltyArea(p.col, p.row, playerTeam)
+      ).length;
+      if (othersInPenalty >= 1) continue;
+    }
     player.col = col;
     player.row = row;
     return;
