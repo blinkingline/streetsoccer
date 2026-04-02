@@ -293,11 +293,14 @@
           // Handle chain kicks (greedy logic for speed)
           if (afterBall.turn.phase === 'kick_ball') {
              const chainTrajs = enumerateBallMoves(afterBall);
+             const colBeforeChain = afterBall.ball.col;
              let bestChainScore = -Infinity;
              let bestChainState = afterBall;
              for (const ct of chainTrajs) {
                const s = applyBallMove(afterBall, ct);
-               const ev = evaluate(s);
+               // Bonus for advancing forward, penalty for kicking backward
+               const forwardBonus = Math.max(0, colBeforeChain - s.ball.col) * 40;
+               const ev = evaluate(s) + forwardBonus;
                if (ev > bestChainScore) { bestChainScore = ev; bestChainState = s; }
              }
              afterBall = bestChainState;
