@@ -288,6 +288,7 @@
 
       if (pm.reachesBall) {
         const trajectories = enumerateBallMoves(afterMove);
+        const kickDebugRows = AI_DEBUG ? [] : null;
         for (const traj of trajectories) {
           let afterBall = applyBallMove(afterMove, traj);
           // Handle chain kicks (greedy logic for speed)
@@ -311,7 +312,23 @@
              }
              afterBall = bestChainState;
           }
+          if (kickDebugRows) {
+            const dest = traj.cells?.length > 0 ? traj.cells[traj.cells.length - 1] : null;
+            const colAdv = state.ball.col - afterBall.ball.col;
+            kickDebugRows.push({
+              ballTo: dest ? `(${dest.col},${dest.row})` : '(stay)',
+              colAdvance: colAdv,
+              eval1ply: Math.round(evaluate(afterBall)),
+            });
+          }
           results.push({ state: afterBall, traj });
+        }
+        if (kickDebugRows && kickDebugRows.length > 0) {
+          try {
+            kickDebugRows.sort((a, b) => b.eval1ply - a.eval1ply);
+            console.log(`%c[AI KICK PLAN] ${pm.playerId} reaches ball at (${state.ball.col},${state.ball.row})`, 'color:gold');
+            console.table(kickDebugRows);
+          } catch(e) {}
         }
       } else {
         results.push({ state: afterMove, traj: null });
@@ -379,6 +396,12 @@
         } else {
           // ─── 1-PLY: Basic Evaluation ───
           currentScore = evaluate(res.state);
+        }
+
+        // Bonus for kicking ball toward blue's goal (lower column = forward for blue)
+        if (res.traj) {
+          const colAdvance = state.ball.col - res.state.ball.col; // positive = moved left toward goal
+          currentScore += Math.max(0, colAdvance) * 20;
         }
 
         // Penalise returning a player to any position it vacated in the last 6 blue turns
