@@ -452,7 +452,7 @@ async function runAINormalTurn() {
         // Bonus for advancing the ball forward (penalise backward chain kicks)
         s += Math.max(0, ballColBefore - after.ball.col) * 40;
         // Penalise passing to any player who has already touched the ball this sequence
-        if (ct.chainPlayer && chainedPlayerIds.has(ct.chainPlayer)) s -= 250;
+        if (ct.chainPlayer && chainedPlayerIds.has(ct.chainPlayer)) s -= 500;
         const dest = ct.cells?.length > 0 ? ct.cells[ct.cells.length - 1] : null;
         kickCandidates.push({ ballTo: dest ? `(${dest.col},${dest.row})` : '?', score: Math.round(s) });
         if (s > bestScore) { bestScore = s; bestChain = ct; }
@@ -467,6 +467,12 @@ async function runAINormalTurn() {
         } catch(e) {}
       }
       if (bestChain.chainPlayer) chainCount++;
+      // Hard cap: adjacent players legally preserve pips (rules: +1 per chain), so
+      // pip exhaustion never terminates the loop. Force end_turn after 6 chains.
+      if (chainCount >= 6) {
+        state.turn.phase = 'end_turn';
+        break;
+      }
       state = applyBallMove(state, bestChain);
       syncUIState();
       render();
