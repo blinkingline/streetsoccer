@@ -468,6 +468,9 @@
           : 'none';
         console.log(`%c[AI MOVE] ${chosen}  2ply:${Math.round(bestScore)}  1ply:${Math.round(bestBaseScore)}  (${candidates.length} candidates)`, 'color:cyan;font-weight:bold');
         console.table(candidates);
+        if (typeof window.updateAIDebugPanel === 'function') {
+          window.updateAIDebugPanel({ candidates });
+        }
       } catch(e) { console.warn('[AI debug] logging error:', e); }
     }
 

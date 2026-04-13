@@ -106,6 +106,60 @@ html, body {
   text-align: center;
 }
 
+/* AI Debug Panel */
+#ai-debug {
+  width: 100%;
+  max-width: 960px;
+  margin-top: 5px;
+  font-family: monospace;
+  font-size: 0.72rem;
+}
+
+#ai-debug-toggle {
+  background: #12161f;
+  border: 1px solid #252d3a;
+  color: #3a5060;
+  padding: 3px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.72rem;
+  font-family: monospace;
+}
+#ai-debug-toggle:hover { color: #60a0c0; border-color: #3a5060; }
+
+#ai-debug-body {
+  background: #0c1018;
+  border: 1px solid #1e2a35;
+  border-radius: 4px;
+  margin-top: 3px;
+  padding: 6px 8px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+#ai-debug-body.hidden { display: none; }
+
+#ai-debug-summary {
+  color: #4a7a90;
+  margin-bottom: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#ai-debug-table table {
+  border-collapse: collapse;
+  width: 100%;
+}
+#ai-debug-table th {
+  color: #2e4455;
+  text-align: left;
+  padding: 1px 8px;
+  border-bottom: 1px solid #1e2a35;
+}
+#ai-debug-table td { padding: 1px 8px; color: #456070; }
+#ai-debug-table tr.chosen td { color: #80c0e0; }
+#ai-debug-table tr:not(.chosen):hover td { color: #607080; }
+
 /* Rotate hint for portrait mobile */
 #rotate-hint {
   display: none;

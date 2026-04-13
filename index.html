@@ -44,6 +44,14 @@
   Tap player &rarr; destination &nbsp;|&nbsp; Reach ball &rarr; drag to preview, tap to kick &nbsp;|&nbsp; Tap Roll Die to start your turn
 </div>
 
+<div id="ai-debug">
+  <button id="ai-debug-toggle">AI Debug &#x25B6;</button>
+  <div id="ai-debug-body" class="hidden">
+    <div id="ai-debug-summary">No AI move yet</div>
+    <div id="ai-debug-table"></div>
+  </div>
+</div>
+
 <script src="game.js"></script>
 <script src="renderer.js"></script>
 <script src="ai.js"></script>
@@ -806,6 +814,40 @@ function startNewGame() {
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
 btnStart.addEventListener('click', startNewGame);
+
+// ─── AI Debug Panel ───────────────────────────────────────────────────────────
+
+(function() {
+  const toggle  = document.getElementById('ai-debug-toggle');
+  const body    = document.getElementById('ai-debug-body');
+  const summary = document.getElementById('ai-debug-summary');
+  const table   = document.getElementById('ai-debug-table');
+
+  toggle.addEventListener('click', () => {
+    const isHidden = body.classList.toggle('hidden');
+    toggle.innerHTML = `AI Debug ${isHidden ? '&#x25B6;' : '&#x25BC;'}`;
+  });
+
+  window.updateAIDebugPanel = function(data) {
+    // data.candidates is already sorted best-first by ai.js
+    const c = data.candidates;
+    const ch = c[0] || {};
+    summary.textContent =
+      `${ch.player || '?'} \u2192 ${ch.moveTo || '?'}  |  kick: ${ch.ballTo || 'no kick'}` +
+      `  |  2ply: ${ch.score2ply}  1ply: ${ch.score1ply}  (${c.length} candidates)`;
+
+    const rows = c.slice(0, 10).map((row, i) => {
+      const hl = i === 0 ? ' class="chosen"' : '';
+      return `<tr${hl}><td>${i}</td><td>${row.player}</td><td>${row.moveTo}</td>` +
+             `<td>${row.ballTo}</td><td>${row.score2ply}</td><td>${row.score1ply}</td></tr>`;
+    }).join('');
+
+    table.innerHTML =
+      '<table><thead><tr>' +
+      '<th>#</th><th>player</th><th>moveTo</th><th>ballTo</th><th>2ply</th><th>1ply</th>' +
+      '</tr></thead><tbody>' + rows + '</tbody></table>';
+  };
+}());
 
 // Set legend text based on input method
 if (!isTouchDevice) {
