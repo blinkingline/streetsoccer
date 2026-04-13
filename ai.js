@@ -14,6 +14,13 @@
       if (state.score.yellow > state.score.blue) return -Infinity;
       return 0;
     }
+    // post_goal: a goal was just scored — treat the score lead as decisive rather
+    // than falling through to positional heuristics (which could make a Yellow goal
+    // look "not that bad" when the board already has a negative baseline score).
+    if (state.turn.phase === 'post_goal') {
+      const d = state.score.blue - state.score.yellow;
+      return d > 0 ? 8000 : (d < 0 ? -8000 : 0);
+    }
 
     let score = 0;
 
@@ -54,6 +61,10 @@
       if (state.score.blue > state.score.yellow) return Infinity;
       if (state.score.yellow > state.score.blue) return -Infinity;
       return 0;
+    }
+    if (state.turn.phase === 'post_goal') {
+      const d = state.score.blue - state.score.yellow;
+      return d > 0 ? 8000 : (d < 0 ? -8000 : 0);
     }
 
     let score = 0;
@@ -116,6 +127,10 @@
       if (state.score.blue > state.score.yellow) return Infinity;
       if (state.score.yellow > state.score.blue) return -Infinity;
       return 0;
+    }
+    if (state.turn.phase === 'post_goal') {
+      const d = state.score.blue - state.score.yellow;
+      return d > 0 ? 8000 : (d < 0 ? -8000 : 0);
     }
 
     let score = 0;
