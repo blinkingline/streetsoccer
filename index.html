@@ -351,22 +351,37 @@ async function runAIKickIn(concedingTeam) {
   render();
   await sleep(600);
 
+  // Helper: deduplicate trajectories by final destination cell
+  function dedupTrajs(ts) {
+    const seen = new Set();
+    return ts.filter(t => {
+      if (!t.cells?.length) return true;
+      const last = t.cells[t.cells.length - 1];
+      const k = `${last.col},${last.row}`;
+      if (seen.has(k)) return false;
+      seen.add(k); return true;
+    });
+  }
+
   // Now blue is in kick_ball — pick best non-goal trajectory
-  const trajs = getBallTrajectories(
+  // Apply a forward bonus so the AI prefers clearing the ball out of the defensive third.
+  const startCol = state.ball.col;
+  const trajs = dedupTrajs(getBallTrajectories(
     state, state.ball.col, state.ball.row,
     state.turn.kickPipsLeft, concedingTeam, state.turn.curveUsed
-  );
+  ));
   if (trajs.length > 0) {
     const nonGoal = trajs.filter(t => !t.endsAtGoal);
-    const candidates = nonGoal.length > 0 ? nonGoal : trajs;
-    let bestTraj = candidates[0], bestTrajScore = -Infinity;
+    const pool = nonGoal.length > 0 ? nonGoal : trajs;
+    let bestTraj = pool[0], bestTrajScore = -Infinity;
     const kickInCandidates = [];
-    for (const t of candidates) {
+    for (const t of pool) {
       const after = applyBallMove(state, t);
-      const s = window.AI.evaluate(after);
       const dest = t.cells?.length > 0 ? t.cells[t.cells.length - 1] : null;
-      kickInCandidates.push({ player: 'b0 (kick-in)', moveTo: `(${chosen.col},${chosen.row})`, ballTo: dest ? `(${dest.col},${dest.row})` : '?', score2ply: Math.round(s), score1ply: Math.round(s) });
-      if (s > bestTrajScore) { bestTrajScore = s; bestTraj = t; }
+      const fwd = dest ? Math.max(0, startCol - dest.col) * 30 : 0; // forward-kick bonus
+      const sc = window.AI.evaluate(after) + fwd;
+      kickInCandidates.push({ player: 'b0 (kick-in)', moveTo: `(${chosen.col},${chosen.row})`, ballTo: dest ? `(${dest.col},${dest.row})` : '?', score2ply: Math.round(sc), score1ply: Math.round(sc) });
+      if (sc > bestTrajScore) { bestTrajScore = sc; bestTraj = t; }
     }
     kickInCandidates.sort((a, b) => b.score2ply - a.score2ply);
     if (typeof window.updateAIDebugPanel === 'function') {
@@ -378,15 +393,25 @@ async function runAIKickIn(concedingTeam) {
     await sleep(400);
   }
 
-  // Handle any chain kicks
+  // Handle any chain kicks — evaluate each option rather than taking the first
   while (state.turn.phase === 'kick_ball') {
-    const chainTrajs = getBallTrajectories(
+    const chainTrajs = dedupTrajs(getBallTrajectories(
       state, state.ball.col, state.ball.row,
       state.turn.kickPipsLeft, concedingTeam, state.turn.curveUsed
-    );
+    ));
     if (chainTrajs.length === 0) break;
-    const t = chainTrajs.find(ct => !ct.endsAtGoal) || chainTrajs[0];
-    state = applyBallMove(state, t);
+    const nonChain = chainTrajs.filter(ct => !ct.endsAtGoal);
+    const pool2 = nonChain.length > 0 ? nonChain : chainTrajs;
+    const colBefore = state.ball.col;
+    let bestChain = pool2[0], bestChainScore = -Infinity;
+    for (const ct of pool2) {
+      const after = applyBallMove(state, ct);
+      const dest = ct.cells?.length > 0 ? ct.cells[ct.cells.length - 1] : null;
+      const fwd = dest ? Math.max(0, colBefore - dest.col) * 40 : 0;
+      const sc = window.AI.evaluate(after) + fwd;
+      if (sc > bestChainScore) { bestChainScore = sc; bestChain = ct; }
+    }
+    state = applyBallMove(state, bestChain);
     syncUIState();
     render();
     await sleep(400);
