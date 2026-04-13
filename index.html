@@ -351,14 +351,28 @@ async function runAIKickIn(concedingTeam) {
   render();
   await sleep(600);
 
-  // Now blue is in kick_ball — pick best trajectory
+  // Now blue is in kick_ball — pick best non-goal trajectory
   const trajs = getBallTrajectories(
     state, state.ball.col, state.ball.row,
     state.turn.kickPipsLeft, concedingTeam, state.turn.curveUsed
   );
   if (trajs.length > 0) {
-    const safeTraj = trajs.find(t => !t.endsAtGoal) || trajs[0];
-    state = applyBallMove(state, safeTraj);
+    const nonGoal = trajs.filter(t => !t.endsAtGoal);
+    const candidates = nonGoal.length > 0 ? nonGoal : trajs;
+    let bestTraj = candidates[0], bestTrajScore = -Infinity;
+    const kickInCandidates = [];
+    for (const t of candidates) {
+      const after = applyBallMove(state, t);
+      const s = window.AI.evaluate(after);
+      const dest = t.cells?.length > 0 ? t.cells[t.cells.length - 1] : null;
+      kickInCandidates.push({ player: 'b0 (kick-in)', moveTo: `(${chosen.col},${chosen.row})`, ballTo: dest ? `(${dest.col},${dest.row})` : '?', score2ply: Math.round(s), score1ply: Math.round(s) });
+      if (s > bestTrajScore) { bestTrajScore = s; bestTraj = t; }
+    }
+    kickInCandidates.sort((a, b) => b.score2ply - a.score2ply);
+    if (typeof window.updateAIDebugPanel === 'function') {
+      window.updateAIDebugPanel({ candidates: kickInCandidates });
+    }
+    state = applyBallMove(state, bestTraj);
     syncUIState();
     render();
     await sleep(400);
