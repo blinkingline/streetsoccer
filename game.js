@@ -705,6 +705,7 @@ function applyBallMove(state, trajectory) {
     s.turn.ballTouchCount++;
     s.turn.curveUsed = false;  // reset curve for next segment
     s.turn.kickOrigin = {col: lastCell.col, row: lastCell.row};
+    s.turn.isKickoff = false;  // kickoff restriction lifts once the ball is chained
     s.turn.phase = 'kick_ball';
   } else {
     // Ball stops here, turn ends

@@ -603,12 +603,33 @@ async function runAIKickoff() {
     render();
     await sleep(300);
   }
+  // Handle any chain kicks that follow the initial kickoff pass
+  while (state.turn.phase === 'kick_ball') {
+    const chainTrajs = getBallTrajectories(
+      state, state.ball.col, state.ball.row,
+      state.turn.kickPipsLeft, 'blue', state.turn.curveUsed
+    );
+    if (chainTrajs.length === 0) break;
+    const nonChainGoal = chainTrajs.filter(t => !t.endsAtGoal);
+    const pool = nonChainGoal.length > 0 ? nonChainGoal : chainTrajs;
+    let bestChain = pool[0], bestChainScore = -Infinity;
+    for (const ct of pool) {
+      const after = applyBallMove(state, ct);
+      const sc = window.AI.evaluate(after);
+      if (sc > bestChainScore) { bestChainScore = sc; bestChain = ct; }
+    }
+    state = applyBallMove(state, bestChain);
+    syncUIState();
+    render();
+    await sleep(400);
+  }
   if (state.turn.phase === 'end_turn') {
     state = endTurn(state);
   }
   syncUIState();
   render();
   aiRunning = false;
+  scheduleMaybeRunAI();
 }
 
 // ─── Human kickoff ────────────────────────────────────────────────────────────
