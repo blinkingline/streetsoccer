@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>StreetSoccer</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -96,9 +96,17 @@ function resize() {
   const aspect = 1.55;
   const vw = window.innerWidth;
   const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  // On phones (small short dimension), use nearly the full viewport; on desktop, cap sizes
+  const mobile = Math.min(vw, vh) < 550;
+  const margin = mobile ? 0.99 : 0.97;
   let w, h;
-  if (vw / vh > aspect) { h = Math.min(vh * 0.97, 660); w = h * aspect; }
-  else                   { w = Math.min(vw * 0.97, 960); h = w / aspect; }
+  if (vw / vh > aspect) {
+    h = mobile ? vh * margin : Math.min(vh * margin, 660);
+    w = h * aspect;
+  } else {
+    w = mobile ? vw * margin : Math.min(vw * margin, 960);
+    h = w / aspect;
+  }
   canvas.width  = Math.round(w);
   canvas.height = Math.round(h);
   window.Renderer.computeLayout(canvas);

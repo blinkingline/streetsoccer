@@ -36,7 +36,8 @@
   function computeLayout(canvas) {
     const W = canvas.width;
     const H = canvas.height;
-    const UI_HEIGHT = 140;  // bottom UI strip
+    // Adaptive UI strip: at least 90px (readable), at most 140px, ~28% of height
+    const UI_HEIGHT = Math.max(90, Math.min(140, Math.round(H * 0.28)));
     const fieldH = H - UI_HEIGHT;
 
     // Total grid: cols -0.5 to 9.5 (outside visual margin), rows -1 to 6
@@ -359,7 +360,7 @@
   }
 
   function drawUI(ctx, state, uiState) {
-    const { W, uiTop, H, fieldLeft, fieldRight } = layout;
+    const { W, uiTop, H } = layout;
     const uiH = H - uiTop;
 
     // Background
@@ -372,58 +373,68 @@
     ctx.lineTo(W, uiTop);
     ctx.stroke();
 
+    // Scale factor relative to the designed-for 140px UI height
+    const s = uiH / 140;
+    const compact = uiH < 115;
+
+    function uiY(designY) { return uiTop + Math.round(designY * s); }
+    function uiFs(designSize) { return Math.max(9, Math.round(designSize * s)); }
+
     // Scoreboard
-    const scoreY = uiTop + 16;
+    const scoreBaseY = uiY(16);
     ctx.fillStyle = C.yellow;
-    ctx.font = 'bold 22px sans-serif';
+    ctx.font = `bold ${uiFs(22)}px sans-serif`;
     ctx.textAlign = 'left';
-    ctx.fillText('YELLOW', 20, scoreY + 22);
+    ctx.fillText('YELLOW', 20, scoreBaseY + uiFs(22));
     ctx.fillStyle = C.uiText;
-    ctx.font = 'bold 32px sans-serif';
+    ctx.font = `bold ${uiFs(32)}px sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText(`${state.score.yellow}  –  ${state.score.blue}`, W / 2, scoreY + 16);
+    ctx.fillText(`${state.score.yellow}  –  ${state.score.blue}`, W / 2, scoreBaseY + uiFs(16));
     ctx.fillStyle = C.blue;
-    ctx.font = 'bold 22px sans-serif';
+    ctx.font = `bold ${uiFs(22)}px sans-serif`;
     ctx.textAlign = 'right';
-    ctx.fillText('BLUE (AI)', W - 20, scoreY + 22);
+    ctx.fillText('BLUE (AI)', W - 20, scoreBaseY + uiFs(22));
 
     // Minute counter
     ctx.fillStyle = C.uiText;
-    ctx.font = '14px sans-serif';
+    ctx.font = `${uiFs(14)}px sans-serif`;
     ctx.textAlign = 'center';
     const minLabel = state.overtime ? `EXTRA TIME – Min ${state.turn.minute}` : `Minute ${state.turn.minute} / 25`;
-    ctx.fillText(minLabel, W / 2, scoreY + 38);
+    ctx.fillText(minLabel, W / 2, scoreBaseY + uiFs(38));
 
     // Die
     if (state.turn.dieRoll) {
-      const dieSize = 42;
+      const dieSize = Math.max(24, Math.round(42 * s));
       const dieX = W / 2 - dieSize / 2;
-      const dieY = uiTop + 62;
+      const dieY = uiY(62);
       drawDieFace(ctx, dieX, dieY, dieSize, state.turn.dieRoll);
-      ctx.fillStyle = C.uiText;
-      ctx.font = '13px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(`Pips left: ${state.turn.pipsLeft}`, W / 2, dieY + dieSize + 16);
+      if (!compact) {
+        ctx.fillStyle = C.uiText;
+        ctx.font = `${uiFs(13)}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillText(`Pips left: ${state.turn.pipsLeft}`, W / 2, dieY + dieSize + Math.round(16 * s));
+      }
     }
 
     // Message
     ctx.fillStyle = '#aad4ff';
-    ctx.font = '15px sans-serif';
+    ctx.font = `${uiFs(15)}px sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText(uiState.message || '', W / 2, uiTop + uiH - 12);
+    ctx.fillText(uiState.message || '', W / 2, uiTop + uiH - 8);
 
-    // Roll button (shown when phase === 'roll' and it's human's turn)
+    // Roll button
     if (uiState.showRollButton) {
-      const bw = 120, bh = 36;
+      const bw = Math.round(120 * Math.max(0.75, s));
+      const bh = Math.max(28, Math.round(36 * s));
       const bx = W / 2 - bw / 2;
-      const by = uiTop + 64;
+      const by = uiY(64);
       ctx.fillStyle = '#3a7acc';
       roundRect(ctx, bx, by, bw, bh, 8);
       ctx.fill();
       ctx.fillStyle = '#fff';
-      ctx.font = 'bold 16px sans-serif';
+      ctx.font = `bold ${uiFs(16)}px sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText('Roll Die', W / 2, by + bh / 2 + 5);
+      ctx.fillText('Roll Die', W / 2, by + bh / 2 + Math.round(5 * s));
       uiState._rollButtonRect = {x: bx, y: by, w: bw, h: bh};
     } else {
       uiState._rollButtonRect = null;

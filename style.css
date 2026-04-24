@@ -177,8 +177,14 @@ html, body {
 #rotate-hint .rotate-icon { font-size: 3rem; }
 #rotate-hint p { font-size: 1.1rem; color: #a0b0c0; max-width: 280px; line-height: 1.5; }
 
-@media (orientation: portrait) and (max-height: 500px) {
+/* Show rotate hint on portrait phones (not tablets) */
+@media (orientation: portrait) and (max-width: 600px) {
   #rotate-hint { display: flex; }
+}
+
+/* Hide legend and debug panel on very short landscape screens */
+@media (max-height: 450px) {
+  #legend, #ai-debug { display: none; }
 }
 
 /* Compact overlay on small canvas heights */
