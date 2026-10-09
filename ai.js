@@ -107,7 +107,7 @@
     }
 
     // Blocking lanes: Reward defenders in the penalty area or near it
-    // Blue defends col 10 (right side), penalty area is cols 7-9.
+    // Blue defends col 10 (right side), penalty area is cols 8-9.
     for (const bp of bluePlayers) {
       if (!bp.isGoalie && bp.col >= 6 && bp.col <= 8 && bp.row >= 1 && bp.row <= 4) {
         score += 15; // Reward defenders hanging back near our own goal

@@ -4,7 +4,7 @@
 // Outside rows: -1 (top) and 6 (bottom) are also playable.
 // Goals on left (col -1) and right (col 10), spanning rows 2-3.
 // Keeper spaces: (0,2),(0,3) for Yellow; (9,2),(9,3) for Blue.
-// Penalty areas: cols 0-2 rows 1-4 (left), cols 7-9 rows 1-4 (right).
+// Penalty areas (4 squares): cols 0-1 rows 2-3 (left), cols 8-9 rows 2-3 (right).
 
 const BOARD = {
   cols: 10,       // 0..9
@@ -17,8 +17,8 @@ const BOARD = {
   blueGoalCol: 10,     // ...wait, yellow attacks RIGHT so scores at col 10; blue attacks LEFT scores at col -1
   yellowKeeperSpaces: [{col:0,row:2},{col:0,row:3}],  // yellow keeper defends left goal
   blueKeeperSpaces:  [{col:9,row:2},{col:9,row:3}],   // blue keeper defends right goal
-  yellowPenaltyArea: {colMin:0,colMax:2,rowMin:1,rowMax:4},
-  bluePenaltyArea:   {colMin:7,colMax:9,rowMin:1,rowMax:4},
+  yellowPenaltyArea: {colMin:0,colMax:1,rowMin:2,rowMax:3},
+  bluePenaltyArea:   {colMin:8,colMax:9,rowMin:2,rowMax:3},
   centerCol: 4.5,  // center line between col 4 and col 5
 };
 
