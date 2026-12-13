@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>StreetSoccer</title>
+  <link rel="stylesheet" href="vendor/geebkit/theme.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -20,20 +21,20 @@
     <h1>&#x26BD; StreetSoccer</h1>
     <h2>You vs. AI</h2>
     <p>
-      You play as <strong style="color:#f5c400">Yellow</strong>, attacking right.<br>
-      The AI plays as <strong style="color:#4488ff">Blue</strong>, attacking left.<br>
+      You play as <strong style="color:#b07a00">Yellow</strong>, attacking right.<br>
+      The AI plays as <strong style="color:#2f66cc">Blue</strong>, attacking left.<br>
       Score the most goals in 25 minutes to win!
     </p>
     <div style="margin: 15px 0;">
-      <label style="color:#e0e0e0; font-size:1.1rem; margin-right: 10px;">AI Difficulty:</label>
-      <select id="diff-select" style="padding: 5px 10px; font-size: 1rem; border-radius: 4px; background: #2a2a4e; color: #fff; border: 1px solid #4a4a7e;">
+      <label style="color:var(--ink); font-size:1.1rem; margin-right: 10px;">AI Difficulty:</label>
+      <select id="diff-select" style="padding: 5px 10px; font-size: 1rem; border-radius: 8px; background: #fff; color: var(--ink); border: 2px solid var(--ink);">
         <option value="easy">Easy</option>
         <option value="hard">Difficult</option>
         <option value="expert" selected>Expert</option>
       </select>
     </div>
     <button class="btn btn-primary" id="btn-start">Kick Off!</button>
-    <p style="font-size:0.82rem; color:#607080; margin-top:8px;">
+    <p style="font-size:0.82rem; color:var(--ink-soft); margin-top:8px;">
       Click a player to select &rarr; click destination to move.<br>
       When you reach the ball, click where to kick it.
     </p>
@@ -849,8 +850,8 @@ function showEndScreen() {
     <h2>Yellow ${score.yellow} \u2013 ${score.blue} Blue</h2>
     <div id="result-line" class="${resultClass}">${resultText}</div>
     <div style="margin: 15px 0;">
-      <label style="color:#e0e0e0; font-size:1.1rem; margin-right: 10px;">AI Difficulty:</label>
-      <select id="diff-select" style="padding: 5px 10px; font-size: 1rem; border-radius: 4px; background: #2a2a4e; color: #fff; border: 1px solid #4a4a7e;">
+      <label style="color:var(--ink); font-size:1.1rem; margin-right: 10px;">AI Difficulty:</label>
+      <select id="diff-select" style="padding: 5px 10px; font-size: 1rem; border-radius: 8px; background: #fff; color: var(--ink); border: 2px solid var(--ink);">
         <option value="easy" ${state.difficulty === 'easy' ? 'selected' : ''}>Easy</option>
         <option value="hard" ${state.difficulty === 'hard' ? 'selected' : ''}>Difficult</option>
         <option value="expert" ${state.difficulty === 'expert' ? 'selected' : ''}>Expert</option>

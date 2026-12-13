@@ -194,3 +194,23 @@ html, body {
   #overlay h2 { font-size: 1rem; }
   #overlay p  { font-size: 0.8rem; }
 }
+
+/* ── Shared light theme (see vendor/geebkit/theme.css) ───── */
+html, body { background: linear-gradient(#dcebef, var(--bg) 35%, #dde6c9) fixed; color: var(--ink); font-family: var(--font); }
+#game-canvas { border: 3px solid var(--ink); border-radius: 12px; box-shadow: 0 5px 0 var(--ink); }
+#overlay { background: rgba(251, 246, 233, .93); border-radius: 12px; }
+#overlay h1 { color: var(--ink); text-shadow: none; }
+#overlay h2 { color: var(--ink-soft); }
+#overlay p { color: var(--ink); }
+.btn { border: 2px solid var(--ink); box-shadow: 0 3px 0 var(--ink); }
+.btn:hover { transform: none; filter: brightness(1.05); } .btn:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
+.btn-primary, .btn-primary:hover { background: var(--gold); color: var(--ink); }
+.btn-secondary, .btn-secondary:hover { background: #fff; color: var(--ink); }
+.result-win { color: #b07a00; } .result-lose { color: #2f66cc; } .result-draw { color: var(--ink-soft); }
+#legend { color: var(--ink-soft); }
+#ai-debug-toggle { background: var(--paper); border: 1px solid var(--ink-soft); color: var(--ink-soft); }
+#ai-debug-toggle:hover { color: var(--ink); border-color: var(--ink); }
+#ai-debug-body { background: var(--paper); border: 1px solid var(--ink-soft); }
+#ai-debug-summary, #ai-debug-table td { color: var(--ink-soft); } #ai-debug-table th { color: var(--ink); border-bottom-color: var(--ink-soft); }
+#ai-debug-table tr.chosen td { color: var(--ink); font-weight: 700; }
+#rotate-hint { background: var(--bg); } #rotate-hint p { color: var(--ink); }
