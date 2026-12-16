@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler",
+    "strict": true, "noEmit": true, "skipLibCheck": true, "lib": ["ES2022"], "types": ["node"]
+  },
+  "include": ["../src/protocol.ts", "./*.ts", "../vendor/geebkit/session.ts", "../vendor/geebkit/hub-client.ts", "../vendor/geebkit/seats.ts"],
+  "exclude": ["./*.test.ts"]
+}

@@ -103,8 +103,11 @@ function isInPenaltyArea(col, row, team) {
   return col >= pa.colMin && col <= pa.colMax && row >= pa.rowMin && row <= pa.rowMax;
 }
 
+// The server swaps this for crypto randomness so a client can never choose its own dice.
+let _random = Math.random;
+function setRandom(fn) { _random = fn || Math.random; }
 function rollDie() {
-  return Math.floor(Math.random() * 6) + 1;
+  return Math.floor(_random() * 6) + 1;
 }
 
 function posEq(a, b) {
@@ -818,6 +821,87 @@ function applyPostGoalKickIn(state, keeperCol, keeperRow) {
   return s;
 }
 
+// ─── Winner ───────────────────────────────────────────────────────────────────
+
+// 'yellow' | 'blue' | null (no goals at all). Level after 25 minutes: the last goal decides.
+function winnerOf(state) {
+  const { score, lastGoalScorer } = state;
+  if (score.yellow > score.blue) return 'yellow';
+  if (score.blue > score.yellow) return 'blue';
+  return lastGoalScorer || null;
+}
+
+// ─── Who has to act ───────────────────────────────────────────────────────────
+
+// The teams that can make a move right now (both while the dice decide who starts; none when it is over).
+function whoActs(state) {
+  const { phase, coach } = state.turn;
+  switch (phase) {
+    case 'setup_choose_first':
+    case 'kickoff_roll': return ['yellow', 'blue'];
+    case 'setup_place': return [state.setup.currentPlayer];
+    case 'post_goal': return [coach === 'yellow' ? 'blue' : 'yellow'];
+    case 'end': return [];
+    default: return [coach];
+  }
+}
+
+// ─── One move from one coach ──────────────────────────────────────────────────
+
+// The whole game as a list of actions, shared by the browser (against the computer) and the server (between two people):
+//   {t:'roll'}                       roll for first placement / kickoff / your turn
+//   {t:'place', col, row}            place a player during setup
+//   {t:'move', id, col, row}         move one of your players (id like 'y2')
+//   {t:'kick', col, row}             kick: where the ball ends up
+//   {t:'keeper', col, row}           after conceding: where your goalie stands
+// Returns the new state, or null when the action is not allowed right now. Never changes `state`.
+function applyAction(state, team, a) {
+  if (!a || typeof a !== 'object' || (team !== 'yellow' && team !== 'blue')) return null;
+  const int = (n) => Number.isInteger(n);
+  const { phase, coach } = state.turn;
+  if (!whoActs(state).includes(team)) return null;
+  let s = null;
+
+  if (a.t === 'roll') {
+    if (phase === 'setup_choose_first') {
+      s = state;
+      for (let i = 0; i < 100 && s.turn.phase === 'setup_choose_first'; i++) s = applySetupRoll(s, rollDie(), rollDie());
+    } else if (phase === 'kickoff_roll') {
+      s = state;
+      for (let i = 0; i < 100 && s.turn.phase === 'kickoff_roll'; i++) s = applyKickoffRoll(s, rollDie(), rollDie());
+    } else if (phase === 'roll' && coach === team) s = applyDieRoll(state);
+  } else if (a.t === 'place') {
+    if (phase === 'setup_place' && int(a.col) && int(a.row)) s = applySetupPlace(state, a.col, a.row);
+  } else if (a.t === 'move') {
+    if ((phase === 'select_player' || phase === 'move_player') && coach === team && typeof a.id === 'string' && int(a.col) && int(a.row)) {
+      const p = getPlayer(state, a.id);
+      if (p && a.id[0] === team[0]) {
+        s = applyPlayerMove(state, a.id, a.col, a.row);
+        if (s && !s.turn.playerStartPos) s.turn.playerStartPos = { col: p.col, row: p.row };
+      }
+    }
+  } else if (a.t === 'kick') {
+    if (phase === 'kick_ball' && coach === team && int(a.col) && int(a.row)) {
+      const trajs = getBallTrajectories(state, state.ball.col, state.ball.row, state.turn.kickPipsLeft, team, state.turn.curveUsed);
+      const t = trajs.find((x) => x.cells.length && x.cells[x.cells.length - 1].col === a.col && x.cells[x.cells.length - 1].row === a.row);
+      if (t) s = applyBallMove(state, t);
+    }
+  } else if (a.t === 'keeper') {
+    if (phase === 'post_goal' && int(a.col) && int(a.row)) s = applyPostGoalKickIn(state, a.col, a.row);
+  }
+
+  if (!s) return null;
+  if (s.turn.phase === 'end_turn') s = endTurn(s);
+  // Boxed in: with a die rolled and no player able to move, the turn is simply lost (otherwise the game could never go on).
+  if (s.turn.phase === 'select_player' && !canAnyoneMove(s)) s = endTurn(s);
+  return s;
+}
+
+function canAnyoneMove(s) {
+  const team = s.turn.coach;
+  return s.players[team].some((p) => getReachableCells(s, p.id, s.turn.pipsLeft).size > 0);
+}
+
 // ─── Deep Clone ───────────────────────────────────────────────────────────────
 
 function deepClone(obj) {
@@ -826,7 +910,7 @@ function deepClone(obj) {
 
 // ─── Exports ──────────────────────────────────────────────────────────────────
 
-window.Game = {
+const Game = {
   BOARD,
   DIRECTIONS,
   createInitialState,
@@ -856,5 +940,11 @@ window.Game = {
   endTurn,
   applyPostGoalKickIn,
   deepClone,
+  setRandom,
+  winnerOf,
+  applyAction,
+  whoActs,
 };
+if (typeof window !== 'undefined') window.Game = Game;
+if (typeof module !== 'undefined' && module.exports) module.exports = Game;
 })();

@@ -214,3 +214,15 @@ html, body { background: linear-gradient(#dcebef, var(--bg) 35%, #dde6c9) fixed;
 #ai-debug-summary, #ai-debug-table td { color: var(--ink-soft); } #ai-debug-table th { color: var(--ink); border-bottom-color: var(--ink-soft); }
 #ai-debug-table tr.chosen td { color: var(--ink); font-weight: 700; }
 #rotate-hint { background: var(--bg); } #rotate-hint p { color: var(--ink); }
+
+/* ── Playing a friend ───────────────────────────────────── */
+.mode-choice { display: flex; gap: 0; justify-content: center; margin-bottom: 10px; }
+.mode-btn { font: inherit; font-size: .85rem; padding: .45rem 1rem; border: 2px solid var(--ink); background: #fff; color: var(--ink); cursor: pointer; }
+.mode-btn:first-child { border-radius: 10px 0 0 10px; } .mode-btn:last-child { border-radius: 0 10px 10px 0; border-left: 0; }
+.mode-btn.on { background: var(--gold); font-weight: 650; }
+#online-bar { position: fixed; top: 4px; left: 50%; transform: translateX(-50%); z-index: 5; max-width: 96vw; text-align: center;
+  font-size: .78rem; color: var(--ink); background: rgba(251, 246, 233, .92); border: 1.5px solid var(--ink); border-radius: 99px; padding: 1px 12px; pointer-events: none; }
+#online-bar:empty { display: none; }
+#online-bar a, #online-bar button { pointer-events: auto; }
+#online-bar .btn.small { padding: 0 8px; font-size: .75rem; box-shadow: 0 2px 0 var(--ink); }
+@media (max-height: 450px) { #online-bar { font-size: .7rem; } }

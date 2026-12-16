@@ -33,6 +33,13 @@
   // Layout (computed from canvas size)
   let layout = {};
 
+  // What this player sees. `flip` mirrors the pitch left-to-right so the blue coach also attacks to the right;
+  // `names` are the scoreboard labels.
+  let view = { flip: false, names: { yellow: 'YELLOW', blue: 'BLUE (AI)' } };
+  function setView(v) { view = { ...view, ...v }; }
+  // Pitch column -> drawn column (and back): the same mirror both ways.
+  const vc = (col) => (view.flip ? BOARD.cols - 1 - col : col);
+
   function computeLayout(canvas) {
     const W = canvas.width;
     const H = canvas.height;
@@ -61,20 +68,20 @@
   }
 
   function cellToPixel(col, row) {
-    const x = layout.fieldLeft + col * layout.cellW + layout.cellW / 2;
+    const x = layout.fieldLeft + vc(col) * layout.cellW + layout.cellW / 2;
     const y = layout.fieldTop  + row * layout.cellH + layout.cellH / 2;
     return {x, y};
   }
 
   function pixelToCell(px, py) {
-    const col = Math.floor((px - layout.fieldLeft) / layout.cellW);
+    const col = vc(Math.floor((px - layout.fieldLeft) / layout.cellW));
     const row = Math.floor((py - layout.fieldTop)  / layout.cellH);
     return {col, row};
   }
 
   function cellRect(col, row) {
     return {
-      x: layout.fieldLeft + col * layout.cellW,
+      x: layout.fieldLeft + vc(col) * layout.cellW,
       y: layout.fieldTop  + row * layout.cellH,
       w: layout.cellW,
       h: layout.cellH,
@@ -117,7 +124,7 @@
 
     // Penalty areas
     const drawPenaltyArea = (pa) => {
-      const x = layout.fieldLeft + pa.colMin * cellW;
+      const x = layout.fieldLeft + Math.min(vc(pa.colMin), vc(pa.colMax)) * cellW;
       const y = layout.fieldTop  + pa.rowMin * cellH;
       const pw = (pa.colMax - pa.colMin + 1) * cellW;
       const ph = (pa.rowMax - pa.rowMin + 1) * cellH;
@@ -380,26 +387,27 @@
     function uiY(designY) { return uiTop + Math.round(designY * s); }
     function uiFs(designSize) { return Math.max(9, Math.round(designSize * s)); }
 
-    // Scoreboard
+    // Scoreboard: the team on the left of the drawn pitch is the one defending the left goal
+    const L = view.flip ? 'blue' : 'yellow', R = view.flip ? 'yellow' : 'blue';
     const scoreBaseY = uiY(16);
-    ctx.fillStyle = C.yellow;
+    ctx.fillStyle = C[L];
     ctx.font = `bold ${uiFs(22)}px sans-serif`;
     ctx.textAlign = 'left';
-    ctx.fillText('YELLOW', 20, scoreBaseY + uiFs(22));
+    ctx.fillText(view.names[L], 20, scoreBaseY + uiFs(22));
     ctx.fillStyle = C.uiText;
     ctx.font = `bold ${uiFs(32)}px sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText(`${state.score.yellow}  –  ${state.score.blue}`, W / 2, scoreBaseY + uiFs(16));
-    ctx.fillStyle = C.blue;
+    ctx.fillText(`${state.score[L]}  –  ${state.score[R]}`, W / 2, scoreBaseY + uiFs(16));
+    ctx.fillStyle = C[R];
     ctx.font = `bold ${uiFs(22)}px sans-serif`;
     ctx.textAlign = 'right';
-    ctx.fillText('BLUE (AI)', W - 20, scoreBaseY + uiFs(22));
+    ctx.fillText(view.names[R], W - 20, scoreBaseY + uiFs(22));
 
     // Minute counter
     ctx.fillStyle = C.uiText;
     ctx.font = `${uiFs(14)}px sans-serif`;
     ctx.textAlign = 'center';
-    const minLabel = state.overtime ? `EXTRA TIME – Min ${state.turn.minute}` : `Minute ${state.turn.minute} / 25`;
+    const minLabel = state.overtime ? `EXTRA TIME – Min ${state.turn.minute}` : `Minute ${Math.min(state.turn.minute, 25)} / 25`;
     ctx.fillText(minLabel, W / 2, scoreBaseY + uiFs(38));
 
     // Die
@@ -445,6 +453,7 @@
 
   window.Renderer = {
     computeLayout,
+    setView,
     drawBoard,
     cellToPixel,
     pixelToCell,

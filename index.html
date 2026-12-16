@@ -19,27 +19,34 @@
 
   <div id="overlay">
     <h1>&#x26BD; StreetSoccer</h1>
-    <h2>You vs. AI</h2>
-    <p>
-      You play as <strong style="color:#b07a00">Yellow</strong>, attacking right.<br>
-      The AI plays as <strong style="color:#2f66cc">Blue</strong>, attacking left.<br>
-      Score the most goals in 25 minutes to win!
-    </p>
-    <div style="margin: 15px 0;">
-      <label style="color:var(--ink); font-size:1.1rem; margin-right: 10px;">AI Difficulty:</label>
-      <select id="diff-select" style="padding: 5px 10px; font-size: 1rem; border-radius: 8px; background: #fff; color: var(--ink); border: 2px solid var(--ink);">
-        <option value="easy">Easy</option>
-        <option value="hard">Difficult</option>
-        <option value="expert" selected>Expert</option>
-      </select>
+    <div id="menu">
+      <div class="mode-choice" id="mode-choice">
+        <button class="mode-btn on" data-mode="ai">Play the computer</button>
+        <button class="mode-btn" data-mode="online">Play a friend (invite link)</button>
+      </div>
+      <p id="menu-blurb">
+        You play as <strong style="color:#b07a00">Yellow</strong>, attacking right.<br>
+        The AI plays as <strong style="color:#2f66cc">Blue</strong>, attacking left.<br>
+        Score the most goals in 25 minutes to win!
+      </p>
+      <div id="diff-row" style="margin: 15px 0;">
+        <label style="color:var(--ink); font-size:1.1rem; margin-right: 10px;">AI Difficulty:</label>
+        <select id="diff-select" style="padding: 5px 10px; font-size: 1rem; border-radius: 8px; background: #fff; color: var(--ink); border: 2px solid var(--ink);">
+          <option value="easy">Easy</option>
+          <option value="hard">Difficult</option>
+          <option value="expert" selected>Expert</option>
+        </select>
+      </div>
+      <button class="btn btn-primary" id="btn-start">Kick Off!</button>
+      <p style="font-size:0.82rem; color:var(--ink-soft); margin-top:8px;">
+        Click a player to select &rarr; click destination to move.<br>
+        When you reach the ball, click where to kick it.
+      </p>
+      <p style="font-size:0.82rem; margin-top:4px;"><a href="https://games.geeb.us" id="hub-link">&larr; Back to Games Hub</a></p>
     </div>
-    <button class="btn btn-primary" id="btn-start">Kick Off!</button>
-    <p style="font-size:0.82rem; color:var(--ink-soft); margin-top:8px;">
-      Click a player to select &rarr; click destination to move.<br>
-      When you reach the ball, click where to kick it.
-    </p>
   </div>
 </div>
+<div id="online-bar"></div>
 
 <div id="legend">
   Tap player &rarr; destination &nbsp;|&nbsp; Reach ball &rarr; drag to preview, tap to kick &nbsp;|&nbsp; Tap Roll Die to start your turn
@@ -56,6 +63,7 @@
 <script src="game.js"></script>
 <script src="renderer.js"></script>
 <script src="ai.js"></script>
+<script src="online.js"></script>
 <script>
 // ─── Globals ──────────────────────────────────────────────────────────────────
 
@@ -64,7 +72,6 @@ const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 
 const canvas  = document.getElementById('game-canvas');
 const ctx     = canvas.getContext('2d');
 const overlay = document.getElementById('overlay');
-const btnStart = document.getElementById('btn-start');
 
 const {
   BOARD,
@@ -75,6 +82,13 @@ const {
 
 let state     = null;
 let aiRunning = false;
+let mode      = 'menu';   // 'menu' | 'ai' (against the computer, all in this page) | 'online' (a friend, through the server)
+const Online  = () => window.SSOnline;
+const other   = (t) => (t === 'yellow' ? 'blue' : 'yellow');
+/** The team this page's player coaches. */
+const me      = () => (mode === 'online' ? Online().team() : 'yellow');
+/** Moves may be made now (always, against the computer; online once both players are seated and connected). */
+const iCanAct = () => mode !== 'online' || Online().canAct();
 
 let uiState = freshUIState();
 
@@ -135,12 +149,39 @@ function setState(newState) {
 
 // ─── syncUIState: derive display state from game state ────────────────────────
 
+// Mark a player as selected: show where it can go (and the cells the anti-kill-joy rule forbids).
+function selectPlayer(id) {
+  const m = me();
+  const reachable = getReachableCells(state, id, state.turn.pipsLeft);
+  if (reachable.size === 0) return false;
+  const allReachable = getReachableCells(state, id, state.turn.pipsLeft, true);
+  const akjBlocked = new Map();
+  for (const [key, info] of allReachable) {
+    if (!reachable.has(key)) {
+      const [nc, nr] = key.split(',').map(Number);
+      if (wouldViolateAntiKilljoy(state, m, id, nc, nr)) akjBlocked.set(key, info);
+    }
+  }
+  uiState.selectedPlayerId = id;
+  uiState.validMoves = reachable;
+  uiState.antiKilljoyBlocked = akjBlocked.size > 0 ? akjBlocked : null;
+  uiState.message = `${state.turn.pipsLeft} pip${state.turn.pipsLeft !== 1 ? 's' : ''} left \u2014 click destination`;
+  render();
+  return true;
+}
+
 function syncUIState() {
   if (!state) return;
 
   const phase  = state.turn.phase;
   const scorer = state.turn.coach;                                    // team whose turn it is / who scored
-  const conceding = scorer === 'yellow' ? 'blue' : 'yellow';         // only relevant at post_goal
+  const conceding = other(scorer);                                    // only relevant at post_goal
+  const m = me();
+  const online = mode === 'online';
+  const oppName = online ? Online().oppName() : 'Blue (AI)';
+  const oppMid  = online ? Online().oppMid() : 'the AI';
+  // what to say while the other side has the move
+  const waiting = (aiWord) => (online ? `Waiting for ${oppMid}\u2026` : `Blue (AI) is ${aiWord}\u2026`);
 
   // Reset
   uiState.showRollButton      = false;
@@ -150,7 +191,8 @@ function syncUIState() {
   uiState.trajectoryPreview   = null;
   uiState.awaitingKeeperChoice = false;
 
-  if (phase === 'end') { showEndScreen(); return; }
+  if (phase === 'end') { uiState.message = ''; if (!online) showEndScreen(); return; }
+  if (!iCanAct()) { uiState.message = state.turn.phase === 'setup_choose_first' ? 'Waiting for your friend to join\u2026' : 'Reconnecting\u2026'; return; }
 
   switch (phase) {
     case 'setup_choose_first':
@@ -158,22 +200,25 @@ function syncUIState() {
       uiState.showRollButton = true;
       break;
 
-    case 'setup_place':
-      const teamColor = state.setup.currentPlayer === 'yellow' ? 'Yellow' : 'Blue (AI)';
+    case 'setup_place': {
+      const who = state.setup.currentPlayer;
       const step = state.setup.sequence[state.setup.seqIndex];
       const remaining = step.count - state.setup.placedThisStep;
-      uiState.message = `${teamColor} placing players (${remaining} left this turn)...`;
-      if (state.setup.currentPlayer === 'yellow') {
+      if (online) {
+        uiState.message = who === m ? `Place your players (${remaining} left this turn)` : `${oppName} is placing players (${remaining} left)\u2026`;
+      } else {
+        uiState.message = `${who === 'yellow' ? 'Yellow' : 'Blue (AI)'} placing players (${remaining} left this turn)...`;
+      }
+      if (who === m) {
         uiState.validMoves = new Map();
-        for(let c=0; c<=9; c++) {
-          for(let r=0; r<=5; r++) {
-            if (window.Game.isValidPlacement(state, 'yellow', c, r)) {
-              uiState.validMoves.set(`${c},${r}`, true);
-            }
+        for (let c = 0; c <= 9; c++) {
+          for (let r = 0; r <= 5; r++) {
+            if (window.Game.isValidPlacement(state, m, c, r)) uiState.validMoves.set(`${c},${r}`, true);
           }
         }
       }
       break;
+    }
 
     case 'kickoff_roll':
       uiState.message = 'Setup complete! Roll die for kickoff!';
@@ -181,61 +226,37 @@ function syncUIState() {
       break;
 
     case 'roll':
-      if (scorer === 'yellow') {
+      if (scorer === m) {
         uiState.message = 'Your turn \u2014 roll the die!';
         uiState.showRollButton = true;
       } else {
-        uiState.message = 'Blue (AI) is thinking\u2026';
+        uiState.message = waiting('thinking');
       }
       break;
 
     case 'select_player':
-      if (scorer === 'yellow') {
+      if (scorer === m) {
         uiState.message = `Rolled ${state.turn.dieRoll} \u2014 select a player to move`;
       } else {
-        uiState.message = 'Blue (AI) is thinking\u2026';
-      }
-      break;
-
-    case 'move_player':
-      if (scorer === 'yellow') {
-        uiState.selectedPlayerId = state.turn.movingPlayerId;
-        uiState.validMoves = getReachableCells(state, state.turn.movingPlayerId, state.turn.pipsLeft);
-        // Compute cells blocked specifically by anti-killjoy (reachable otherwise)
-        const allReachable = getReachableCells(state, state.turn.movingPlayerId, state.turn.pipsLeft, true);
-        const akjBlocked = new Map();
-        for (const [key, info] of allReachable) {
-          if (!uiState.validMoves.has(key)) {
-            const [nc, nr] = key.split(',').map(Number);
-            if (wouldViolateAntiKilljoy(state, 'yellow', state.turn.movingPlayerId, nc, nr)) {
-              akjBlocked.set(key, info);
-            }
-          }
-        }
-        uiState.antiKilljoyBlocked = akjBlocked.size > 0 ? akjBlocked : null;
-        uiState.message = `${state.turn.pipsLeft} pip${state.turn.pipsLeft !== 1 ? 's' : ''} left \u2014 click destination`;
-      } else {
-        uiState.message = 'Blue (AI) is thinking\u2026';
+        uiState.message = waiting('thinking');
       }
       break;
 
     case 'kick_ball':
-      if (scorer === 'yellow') {
+      if (scorer === m) {
         uiState.selectedPlayerId = state.turn.movingPlayerId;
         uiState.message = `Kick! ${state.turn.kickPipsLeft} space${state.turn.kickPipsLeft !== 1 ? 's' : ''} \u2014 ${isTouchDevice ? 'drag to preview, tap to kick' : 'hover to preview, click to kick'}`;
       } else {
-        uiState.message = 'Blue (AI) is kicking\u2026';
+        uiState.message = waiting('kicking');
       }
       break;
 
     case 'post_goal':
-      if (conceding === 'yellow') {
-        // Human (yellow) conceded — human must click a keeper space
-        uiState.message = 'Goal conceded! Click one of your keeper spaces (col 0, rows 2\u20133) to place your goalie.';
+      if (conceding === m) {
+        uiState.message = 'Goal conceded! Click one of the two spaces in front of your goal to place your goalie.';
         uiState.awaitingKeeperChoice = true;
       } else {
-        // AI (blue) conceded — AI will handle kick-in automatically
-        uiState.message = 'Goal scored! AI placing goalie\u2026';
+        uiState.message = online ? `Goal scored! ${oppName} is placing the goalie\u2026` : 'Goal scored! AI placing goalie\u2026';
       }
       break;
 
@@ -253,7 +274,7 @@ function scheduleMaybeRunAI() {
 }
 
 async function maybeRunAI() {
-  if (aiRunning || !state) return;
+  if (aiRunning || !state || mode !== 'ai') return;
 
   const { phase, coach: scorer } = state.turn;
   const conceding = scorer === 'yellow' ? 'blue' : 'yellow';
@@ -657,140 +678,75 @@ canvas.addEventListener('touchend', function(e) {
   onCanvasClick({ clientX: t.clientX, clientY: t.clientY });
 }, { passive: false });
 
-function onCanvasClick(e) {
-  if (!state || aiRunning) return;
-  const { phase, coach: scorer } = state.turn;
+// One move by this page's player: against the computer the engine applies it here, online the server does and sends the new state back.
+function dispatch(action) {
+  if (mode === 'online') { Online().send(action); return; }
+  const s = window.Game.applyAction(state, me(), action);
+  if (s) setState(s);
+}
 
+function canvasCell(e) {
   const rect = canvas.getBoundingClientRect();
   const px = (e.clientX - rect.left) * (canvas.width  / rect.width);
   const py = (e.clientY - rect.top)  * (canvas.height / rect.height);
+  return { px, py, ...window.Renderer.pixelToCell(px, py) };
+}
+
+function kickTrajectoryTo(col, row) {
+  const trajs = getBallTrajectories(
+    state, state.ball.col, state.ball.row,
+    state.turn.kickPipsLeft, me(), state.turn.curveUsed
+  );
+  return trajs.find(t => {
+    if (!t.cells.length) return false;
+    const last = t.cells[t.cells.length - 1];
+    return last.col === col && last.row === row;
+  });
+}
+
+function onCanvasClick(e) {
+  if (!state || aiRunning || mode === 'menu' || !iCanAct()) return;
+  const { phase } = state.turn;
+  const m = me();
+  const { px, py, col, row } = canvasCell(e);
 
   // Roll die button
   if (uiState.showRollButton && uiState._rollButtonRect) {
     const b = uiState._rollButtonRect;
-    if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) {
-      if (phase === 'roll' && scorer === 'yellow') {
-        setState(applyDieRoll(state));
-        return;
-      }
-      if (phase === 'setup_choose_first') {
-        let s = window.Game.applySetupRoll(state, window.Game.rollDie(), window.Game.rollDie());
-        while (s.turn.phase === 'setup_choose_first') {
-           s = window.Game.applySetupRoll(state, window.Game.rollDie(), window.Game.rollDie());
-        }
-        setState(s);
-        return;
-      }
-      if (phase === 'kickoff_roll') {
-        let s = window.Game.applyKickoffRoll(state, window.Game.rollDie(), window.Game.rollDie());
-        while (s.turn.phase === 'kickoff_roll') {
-           s = window.Game.applyKickoffRoll(state, window.Game.rollDie(), window.Game.rollDie());
-        }
-        setState(s);
-        return;
-      }
-    }
+    if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) { dispatch({ t: 'roll' }); return; }
   }
 
-  if (scorer !== 'yellow' && phase !== 'post_goal' && phase !== 'setup_place') return;
-  if (phase === 'setup_place' && state.setup.currentPlayer !== 'yellow') return;
-  if (phase === 'post_goal' && !uiState.awaitingKeeperChoice) return;
-
-  const { col, row } = window.Renderer.pixelToCell(px, py);
+  if (!window.Game.whoActs(state).includes(m)) return;
 
   // Setup place
-  if (phase === 'setup_place' && state.setup.currentPlayer === 'yellow') {
-    if (window.Game.isValidPlacement(state, 'yellow', col, row)) {
-      const s = window.Game.applySetupPlace(state, col, row);
-      if (s) setState(s);
-    }
+  if (phase === 'setup_place') {
+    if (window.Game.isValidPlacement(state, m, col, row)) dispatch({ t: 'place', col, row });
     return;
   }
 
-  // Post-goal: human places goalie
-  if (phase === 'post_goal' && uiState.awaitingKeeperChoice) {
-    const isValid = BOARD.yellowKeeperSpaces.some(sp => sp.col === col && sp.row === row);
-    if (isValid) {
-      const newState = applyPostGoalKickIn(state, col, row);
-      if (newState) {
-        uiState.awaitingKeeperChoice = false;
-        setState(newState);
-      }
-    }
+  // Post-goal: the team that conceded places its goalie
+  if (phase === 'post_goal') {
+    if (!uiState.awaitingKeeperChoice) return;
+    const spaces = m === 'yellow' ? BOARD.yellowKeeperSpaces : BOARD.blueKeeperSpaces;
+    if (spaces.some(sp => sp.col === col && sp.row === row)) dispatch({ t: 'keeper', col, row });
     return;
   }
 
-  // Select player
+  // Pick a player, then where it goes (or pick another player instead)
   if (phase === 'select_player') {
-    const player = playerAt(state, col, row);
-    if (player && player.id.startsWith('y')) {
-      const reachable = getReachableCells(state, player.id, state.turn.pipsLeft);
-      if (reachable.size > 0) {
-        const s = deepClone(state);
-        s.turn.phase = 'move_player';
-        s.turn.movingPlayerId = player.id;
-        s.turn.playerStartPos = { col: player.col, row: player.row };
-        state = s;
-        uiState.selectedPlayerId = player.id;
-        uiState.validMoves = reachable;
-        uiState.message = `Selected — click destination`;
-        render();
-      }
-    }
-    return;
-  }
-
-  // Move player to destination
-  if (phase === 'move_player') {
     const key = `${col},${row}`;
-
-    if (uiState.validMoves && uiState.validMoves.has(key)) {
-      const newState = applyPlayerMove(state, state.turn.movingPlayerId, col, row);
-      if (newState) {
-        setState(newState);
-        if (state.turn.phase === 'end_turn') {
-          setState(endTurn(state));
-        }
-      }
+    if (uiState.selectedPlayerId && uiState.validMoves && uiState.validMoves.has(key)) {
+      dispatch({ t: 'move', id: uiState.selectedPlayerId, col, row });
       return;
     }
-
-    // Re-select a different player
     const player = playerAt(state, col, row);
-    if (player && player.id.startsWith('y')) {
-      const reachable = getReachableCells(state, player.id, state.turn.pipsLeft);
-      if (reachable.size > 0) {
-        const s = deepClone(state);
-        s.turn.phase = 'move_player';
-        s.turn.movingPlayerId = player.id;
-        s.turn.playerStartPos = { col: player.col, row: player.row };
-        state = s;
-        uiState.selectedPlayerId = player.id;
-        uiState.validMoves = reachable;
-        uiState.message = `Selected — click destination`;
-        render();
-      }
-    }
+    if (player && player.id.startsWith(m[0])) selectPlayer(player.id);
     return;
   }
 
   // Kick ball
-  if (phase === 'kick_ball' && scorer === 'yellow') {
-    const trajs = getBallTrajectories(
-      state, state.ball.col, state.ball.row,
-      state.turn.kickPipsLeft, 'yellow', state.turn.curveUsed
-    );
-    const traj = trajs.find(t => {
-      if (!t.cells.length) return false;
-      const last = t.cells[t.cells.length - 1];
-      return last.col === col && last.row === row;
-    });
-    if (traj) {
-      setState(applyBallMove(state, traj));
-      if (state.turn.phase === 'end_turn') {
-        setState(endTurn(state));
-      }
-    }
+  if (phase === 'kick_ball') {
+    if (kickTrajectoryTo(col, row)) dispatch({ t: 'kick', col, row });
     return;
   }
 }
@@ -798,33 +754,22 @@ function onCanvasClick(e) {
 // ─── Input: hover ─────────────────────────────────────────────────────────────
 
 function onCanvasHover(e) {
-  if (!state) return;
-  const { phase, coach: scorer } = state.turn;
-  if (scorer !== 'yellow') return;
-
-  const rect = canvas.getBoundingClientRect();
-  const px = (e.clientX - rect.left) * (canvas.width  / rect.width);
-  const py = (e.clientY - rect.top)  * (canvas.height / rect.height);
-  const { col, row } = window.Renderer.pixelToCell(px, py);
+  if (!state || mode === 'menu' || !iCanAct()) return;
+  const { phase } = state.turn;
+  const m = me();
+  if (!window.Game.whoActs(state).includes(m)) return;
+  const { col, row } = canvasCell(e);
 
   if (phase === 'kick_ball') {
-    const trajs = getBallTrajectories(
-      state, state.ball.col, state.ball.row,
-      state.turn.kickPipsLeft, 'yellow', state.turn.curveUsed
-    );
-    const traj = trajs.find(t => {
-      if (!t.cells.length) return false;
-      const last = t.cells[t.cells.length - 1];
-      return last.col === col && last.row === row;
-    });
+    const traj = kickTrajectoryTo(col, row);
     uiState.trajectoryPreview = traj ? traj.cells : null;
     render();
     return;
   }
 
-  if (phase === 'select_player') {
+  if (phase === 'select_player' && !uiState.selectedPlayerId) {
     const player = playerAt(state, col, row);
-    if (player && player.id.startsWith('y')) {
+    if (player && player.id.startsWith(m[0])) {
       uiState.validMoves = getReachableCells(state, player.id, state.turn.pipsLeft);
     } else {
       uiState.validMoves = null;
@@ -836,40 +781,92 @@ function onCanvasHover(e) {
 // ─── End screen ───────────────────────────────────────────────────────────────
 
 function showEndScreen() {
-  const { score, lastGoalScorer } = state;
-  let resultText = '', resultClass = '';
-
-  if (score.yellow > score.blue)            { resultText = 'You win! \uD83C\uDFC6'; resultClass = 'result-win'; }
-  else if (score.blue > score.yellow)       { resultText = 'Blue wins!';             resultClass = 'result-lose'; }
-  else if (lastGoalScorer === 'yellow')     { resultText = 'You win (last goal)! \uD83C\uDFC6'; resultClass = 'result-win'; }
-  else if (lastGoalScorer === 'blue')       { resultText = 'Blue wins (last goal)!'; resultClass = 'result-lose'; }
-  else                                      { resultText = 'No goals \u2014 draw!';  resultClass = 'result-draw'; }
+  const { score } = state;
+  const winner = window.Game.winnerOf(state);          // 'yellow' | 'blue' | null
+  const level = score.yellow === score.blue;
+  const m = me();
+  const online = mode === 'online';
+  const rival = online ? Online().oppName() : 'Blue';
+  let resultText, resultClass;
+  if (!winner)        { resultText = 'No goals \u2014 draw!'; resultClass = 'result-draw'; }
+  else if (winner === m) { resultText = `You win${level ? ' (last goal)' : ''}! \uD83C\uDFC6`; resultClass = 'result-win'; }
+  else                { resultText = `${rival} wins${level ? ' (last goal)' : ''}!`; resultClass = 'result-lose'; }
 
   overlay.innerHTML = `
     <h1>&#x26BD; Full Time!</h1>
     <h2>Yellow ${score.yellow} \u2013 ${score.blue} Blue</h2>
     <div id="result-line" class="${resultClass}">${resultText}</div>
-    <div style="margin: 15px 0;">
+    <div id="end-extras" style="margin: 15px 0;"></div>
+  `;
+  const extras = document.getElementById('end-extras');
+  if (online) {
+    Online().endButtons(extras, goMenu);
+  } else {
+    extras.innerHTML = `
       <label style="color:var(--ink); font-size:1.1rem; margin-right: 10px;">AI Difficulty:</label>
       <select id="diff-select" style="padding: 5px 10px; font-size: 1rem; border-radius: 8px; background: #fff; color: var(--ink); border: 2px solid var(--ink);">
         <option value="easy" ${state.difficulty === 'easy' ? 'selected' : ''}>Easy</option>
         <option value="hard" ${state.difficulty === 'hard' ? 'selected' : ''}>Difficult</option>
         <option value="expert" ${state.difficulty === 'expert' ? 'selected' : ''}>Expert</option>
       </select>
-    </div>
-    <button class="btn btn-primary" id="btn-restart">Play Again</button>
-    <br><a class="btn btn-primary" href="https://games.geeb.us" style="display:inline-block;margin-top:10px;text-decoration:none">&larr; Back to Games Hub</a>
-  `;
+      <br><button class="btn btn-primary" id="btn-restart" style="margin-top:10px">Play Again</button>
+      <button class="btn btn-secondary" id="btn-menu" style="margin-top:10px">Menu</button>`;
+    document.getElementById('btn-restart').addEventListener('click', startNewGame);
+    document.getElementById('btn-menu').addEventListener('click', goMenu);
+  }
+  overlay.insertAdjacentHTML('beforeend', '<br><a class="btn btn-primary" href="https://games.geeb.us" style="display:inline-block;margin-top:2px;text-decoration:none">&larr; Back to Games Hub</a>');
   overlay.classList.remove('hidden');
-  document.getElementById('btn-restart').addEventListener('click', startNewGame);
 }
 
 // ─── Start ────────────────────────────────────────────────────────────────────
+
+const menuHtml = overlay.innerHTML;   // the opening menu, put back whenever we return to it
+let menuMode = 'ai';
+
+function showMenu() {
+  overlay.innerHTML = menuHtml;
+  overlay.classList.remove('hidden');
+  wireMenu();
+}
+
+function wireMenu() {
+  const set = () => {
+    document.querySelectorAll('#mode-choice .mode-btn').forEach(b => b.classList.toggle('on', b.dataset.mode === menuMode));
+    const online = menuMode === 'online';
+    document.getElementById('diff-row').style.display = online ? 'none' : '';
+    document.getElementById('menu-blurb').innerHTML = online
+      ? 'Make a link, send it to a friend, and play each other.<br>The first to open the link plays <strong style="color:#b07a00">Yellow</strong>; you both see your own goal on the left.<br>Moves are saved, so you can take your turns whenever you like.'
+      : 'You play as <strong style="color:#b07a00">Yellow</strong>, attacking right.<br>The AI plays as <strong style="color:#2f66cc">Blue</strong>, attacking left.<br>Score the most goals in 25 minutes to win!';
+    document.getElementById('btn-start').textContent = online ? 'Make an invite link' : 'Kick Off!';
+  };
+  document.querySelectorAll('#mode-choice .mode-btn').forEach(b => b.addEventListener('click', () => { menuMode = b.dataset.mode; set(); }));
+  document.getElementById('btn-start').addEventListener('click', () => {
+    if (menuMode === 'online') location.hash = `#/g/${Online().newRoom()}`;
+    else startNewGame();
+  });
+  set();
+}
+
+function goMenu() {
+  Online().stop();
+  document.getElementById('ai-debug').style.display = '';
+  mode = 'menu'; state = null; aiRunning = false;
+  document.getElementById('online-bar').replaceChildren();
+  window.Renderer.setView({ flip: false, names: { yellow: 'YELLOW', blue: 'BLUE (AI)' } });
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  const c = canvas.getContext('2d'); c.clearRect(0, 0, canvas.width, canvas.height);
+  showMenu();
+}
 
 function startNewGame() {
   const diffSelect = document.getElementById('diff-select');
   const difficulty = diffSelect ? diffSelect.value : 'hard';
 
+  Online().stop();
+  document.getElementById('ai-debug').style.display = '';
+  mode = 'ai';
+  window.Renderer.setView({ flip: false, names: { yellow: 'YELLOW', blue: 'BLUE (AI)' } });
+  document.getElementById('online-bar').replaceChildren();
   overlay.classList.add('hidden');
   aiRunning = false;
   _aiFormationIndex = -1;  // pick a fresh formation each game
@@ -879,11 +876,48 @@ function startNewGame() {
   render();
 }
 
+// ─── Playing a friend ─────────────────────────────────────────────────────────
+
+// Redraw everything that depends on the connection: the waiting screen, the status line, the pitch, the full-time screen.
+function refreshOnline() {
+  if (mode !== 'online') return;
+  const O = Online();
+  window.Renderer.setView({ flip: O.team() === 'blue', names: O.labels() });
+  O.renderBar(document.getElementById('online-bar'));
+  const blocked = O.renderOverlay(overlay, goMenu);
+  if (blocked) overlay.classList.remove('hidden');
+  else overlay.classList.add('hidden');
+  if (state) {
+    syncUIState();
+    render();
+    if (!blocked && state.turn.phase === 'end') showEndScreen();
+  }
+}
+
+function startOnline(room) {
+  Online().stop();
+  mode = 'online'; state = null; aiRunning = false;
+  document.getElementById('ai-debug').style.display = 'none';
+  uiState = freshUIState();
+  Online().start(room, {
+    state(s) { state = s; refreshOnline(); },
+    changed: refreshOnline,
+  });
+}
+
+function route() {
+  const room = Online().roomFromHash();
+  if (room) { if (mode === 'online' && Online().room === room) return; startOnline(room); }
+  else if (mode === 'online') goMenu();
+}
+
 // ─── Utility ──────────────────────────────────────────────────────────────────
 
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
-btnStart.addEventListener('click', startNewGame);
+wireMenu();
+window.addEventListener('hashchange', route);
+route();
 
 // ─── AI Debug Panel ───────────────────────────────────────────────────────────
 
